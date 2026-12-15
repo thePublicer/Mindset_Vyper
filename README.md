@@ -67,7 +67,12 @@ The first time, drop `vyper.img` on the window or press Return to choose it. The
 memory and stands in for the Mindset's graphics and input calls. It is limited to about 10 pictures a second, like the original.
 `port/dos/check.c` compares every drawing call with the desktop player.
 
-Keys are as above; F10 returns to DOS. Not done yet: sound and music, the title picture, pause, gamepads, cheats, and the picture shake. So far it
+Sound and the title music play on a Sound Blaster (it needs the usual `SET BLASTER=A220 I7 D1` line) or, without one, on an AdLib. The
+Sound Blaster version follows the desktop player closely; on the AdLib the music is right and the noise effects are similar. `VYPER /A`
+chooses the AdLib, `/Q` turns sound off (a slow 386 runs the game faster that way) and `/N` skips the title. `port/dos/soundcheck.c` compares the
+sound with the desktop player.
+
+Keys are as above; F10 returns to DOS. Not done yet: pause, gamepads, cheats, and the picture shake. So far it
 has only run in DOSBox-X, not on a real PC.
 
 ### Cheats

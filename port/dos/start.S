@@ -150,6 +150,27 @@ int_08: push    ds
         mov     byte ptr cs:[in_tick], 0
 9:      iret
 
+# The Sound Blaster wants more samples.
+        .globl int_sb
+int_sb: mov     cs:[sb_ss], ss
+        mov     cs:[sb_esp], esp
+        push    cs
+        pop     ss
+        mov     esp, offset sb_stack_top
+        pushad
+        push    ds
+        push    es
+        mov     ax, cs
+        mov     ds, ax
+        mov     es, ax
+        cld
+        ccall   on_blaster
+        pop     es
+        pop     ds
+        popad
+        lss     esp, cs:[sb_esp]
+        iret
+
 # Keyboard: the steering and fire keys are ours, the rest goes to the BIOS.
         .globl int_09
 int_09: push    ds
@@ -226,6 +247,7 @@ show_four:
         .balign 4
         .globl regs, old_08, old_09, ticks, dos_clock, game_isr, ready, in_tick, under, four_table
 regs:       .skip 16
+# each _ss must directly follow its _esp: LSS loads the two together
 save_esp:   .skip 4
 save_ss:    .skip 4
 save_ds:    .skip 4
@@ -234,6 +256,8 @@ tick_esp:   .skip 4
 tick_ss:    .skip 4
 key_esp:    .skip 4
 key_ss:     .skip 4
+sb_esp:     .skip 4
+sb_ss:      .skip 4
 old_08:     .skip 4
 old_09:     .skip 4
 game_isr:   .skip 4
@@ -249,5 +273,7 @@ call_stack_top:
 tick_stack_top:
         .skip 512
 key_stack_top:
+        .skip 1024
+sb_stack_top:
         .skip 2048
 stack_top:
