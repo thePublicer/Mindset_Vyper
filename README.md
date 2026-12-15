@@ -24,6 +24,8 @@ this folder, then:
 `port/player.c` runs the game from your own disk image in a window. It needs no Mindset ROMs, and it contains no
 game code or data.
 
+**Play in a browser:** https://thepublicer.github.io/Mindset_Vyper/ (you need your own `vyper.img`).
+
     make app        # macOS: writes "build/Vyper Player.app" (needs SDL3: brew install sdl3 pkgconf)
     make player     # just the program: build/player vyper.img
     make web        # writes build/vyper.html, the browser version in one file
