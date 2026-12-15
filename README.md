@@ -67,7 +67,7 @@ To change the game, edit `src/`: the modified disk is written to `build/vyper_re
   Boxes are drawn far to near as plain rectangles by the Mindset's blitter.
 - **Enemies** are not scaled: each is drawn in 17 sizes and the code picks one from the distance.
 - **Two pages** of 320x200 in 4 colours. The display interrupt swaps them, paints sky and ground, and runs the sound engine every sixth time.
-- **Sectors**: nine (0-8). Destroy all 16 targets to open the gate, fly through the tunnel to the next one. After the last, the ending text appears.
+- **Sectors**: nine (0-8). Shooting an enemy makes one target flash, and only a flashing target can be destroyed, with a missile. Destroy all 16 to open the gate, fly through the tunnel to the next one. After the last, the ending text appears.
 - **Fuel** is also your health and starts at 2400:
 
 | Event | Fuel |

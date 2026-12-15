@@ -42,8 +42,8 @@ def sheet(path, rows, pal, scale=3, gap=3, trans=None):
     png.write(path, width, len(o), o, list(pal[:4]) + [(96, 96, 96)], scale, trans)
 def graphics():
     P = SECTOR[0]; s0 = lambda n: out("graphics", n)
-    sheet(s0("enemy_coming.png"), [[px(w,h,s,a) for w,h,s,a,b in enemy[:4]], [px(w,h,s,a) for w,h,s,a,b in enemy[4:]]], P)
-    sheet(s0("enemy_going.png"), [[px(w,h,s,b) for w,h,s,a,b in enemy[:4]], [px(w,h,s,b) for w,h,s,a,b in enemy[4:]]], P)
+    sheet(s0("enemy_going.png"), [[px(w,h,s,a) for w,h,s,a,b in enemy[:4]], [px(w,h,s,a) for w,h,s,a,b in enemy[4:]]], P)
+    sheet(s0("enemy_coming.png"), [[px(w,h,s,b) for w,h,s,a,b in enemy[:4]], [px(w,h,s,b) for w,h,s,a,b in enemy[4:]]], P)
     sheet(s0("enemy_shots.png"), [[px(*p) for p in r] for r in shots], P, 2)
     sheet(s0("explosions.png"), [[px(*p) for p in boom]], P)
     X = lambda *p: px(*p, XS)

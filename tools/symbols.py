@@ -46,7 +46,7 @@ D = table("""
 0988 blit_sector_icons  9 blocks, 3x3 grid
 0a3c blit_scope_ship
 0a50 blit_scope_ship_side
-0a74 target_hit         one flag per target, set while it is exploding
+0a74 target_hit         one flag per target: 1 = flashing, a missile can destroy it
 0a94 target_flash_time  per sector
 0aa6 target_flash_left
 0ac6 scope_dots         fill rectangles for the scanner
@@ -300,7 +300,7 @@ e186 object_z           objects 0-7 enemies, 8+ shots, then own weapon
 e1b2 object_x
 e1de object_y
 e20a object_x_hi
-e236 object_type        1 coming, 2 going, 1BCh shot, 0B/16/21/2Ch laser
+e236 object_type        1 flying your way (seen from behind), else facing you, 1BCh shot, 0B/16/21/2Ch laser
 e262 layer_rects
 e28e bmp_shot_small_a
 e2aa bmp_shot_small_b
@@ -457,7 +457,7 @@ A box that passes the ship is tested for a crash."""),
 0x0841: ("move_vertically", None),
 0x0984: ("move_gate", None),
 0x09fe: ("move_ground_lines", None),
-0x0a4f: ("player_missile", """The guided missile.  Its box is rotated with a pre-computed table, projected,
+0x0a4f: ("player_missile", """The missile (flies straight, not guided).  Its box is rotated with a pre-computed table, projected,
 and its outline rasterised in software into missile_bitmap."""),
 0x0c26: ("missile_vs_walls", None),
 0x0cbe: ("missile_hits_target", None),
