@@ -3,6 +3,8 @@
  *   Vyper --test vyper.img seconds outdir ["second:cmd ..."]     no window; cmd = key=HHHH joy=UDLR12 joy=- shot=name
  *                                                              cheats=1|2|4 gate sector=1-9 poke=SEG:OFS=VAL
  *   Vyper --selftest vyper.img seconds out.bmp                  real window and sound, then report and quit */
+#define _USE_MATH_DEFINES
+#define _CRT_SECURE_NO_WARNINGS
 #include "machine.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -26,7 +28,7 @@ static u8 disk[DISK_SIZE]; static int have_disk; static char prefs[1024],why[256
 static bool load(const char*path){size_t len;u8*d=SDL_LoadFile(path,&len);
   if(!d){SDL_snprintf(why,sizeof why,"That file could not be opened.");return false;}
   bool ok=len==DISK_SIZE&&SDL_crc32(0,d,len)==DISK_CRC;
-  if(ok){memcpy(disk,d,len);have_disk=1;char*cwd=path[0]=='/'||strchr(path,':')?0:SDL_GetCurrentDirectory();char full[2048];SDL_snprintf(full,sizeof full,"%s%s",cwd?cwd:"",path);SDL_free(cwd);SDL_SaveFile(prefs,full,strlen(full));}
+  if(ok){memcpy(disk,d,len);have_disk=1;char*cwd=path[0]=='/'||path[0]=='\\'||strchr(path,':')?0:SDL_GetCurrentDirectory();char full[2048];SDL_snprintf(full,sizeof full,"%s%s",cwd?cwd:"",path);SDL_free(cwd);SDL_SaveFile(prefs,full,strlen(full));}
   else SDL_snprintf(why,sizeof why,"That is not the Vyper disk this player knows.\nIt needs the 166,400-byte vyper.img.");
   SDL_free(d);return ok;}
 static SDL_AtomicInt picked; static char pick[1024];
@@ -55,7 +57,8 @@ int main(int n,char**v){
   SDL_Texture*tex=SDL_CreateTexture(ren,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,320,200);SDL_SetTextureScaleMode(tex,SDL_SCALEMODE_NEAREST);
   SDL_AudioSpec as={SDL_AUDIO_F32,1,RATE};SDL_AudioStream*au=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&as,0,0);if(au)SDL_ResumeAudioStreamDevice(au);
   char*pp=SDL_GetPrefPath("thePublicer","VyperPlayer");SDL_snprintf(prefs,sizeof prefs,"%sdisk.txt",pp?pp:"");SDL_free(pp);
-  if(n>1)load(v[1]);
+  if(self){size_t l;u8*d=SDL_LoadFile(v[1],&l);if(!d||l!=DISK_SIZE)return 1;memcpy(disk,d,l);have_disk=1;SDL_free(d);}
+  else if(n>1)load(v[1]);
   if(!have_disk){size_t l;char*s=SDL_LoadFile(prefs,&l);if(s){load(s);SDL_free(s);}}
   if(!have_disk&&n<2)why[0]=0;
   if(have_disk)boot(disk);
@@ -87,6 +90,8 @@ int main(int n,char**v){
         if(sc==SDL_SCANCODE_C){monitor_colours^=1;break;}
         if(sc==SDL_SCANCODE_MINUS){speed=SDL_max(.5,speed-.05);break;}
         if(sc==SDL_SCANCODE_EQUALS){speed=SDL_min(2,speed+.05);break;}
+        if(sc==SDL_SCANCODE_F||sc==SDL_SCANCODE_F11){SDL_SetWindowFullscreen(win,!(SDL_GetWindowFlags(win)&SDL_WINDOW_FULLSCREEN));break;}
+        if(sc==SDL_SCANCODE_O){SDL_ShowOpenFileDialog(chosen,0,win,0,0,0,false);break;}
         if(cheat_key(sc))break;
         int hit=0;for(int i=0;i<4;i++)if(KEY[i].sc==sc){press(KEY[i].code);hit=1;}
         if(!hit&&!in_game())press(0x3920);

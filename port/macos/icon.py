@@ -20,4 +20,4 @@ for j, r in enumerate(SHIP):
         if ch != ".":
             for a in range(2):
                 for b in range(2): g[24 + 2 * j + a][18 + 2 * i + b] = 5 if ch == "#" else 6
-png.write(sys.argv[1], N, N, g, pal, 16, 0)
+png.write(sys.argv[1], N, N, g, pal, int(sys.argv[2]) if len(sys.argv) > 2 else 16, 0)

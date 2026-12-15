@@ -1,0 +1,37 @@
+# Desktop player for Windows and Linux (on a Mac, "make app" makes an app bundle instead).
+#   cmake -B build/desktop -DCMAKE_BUILD_TYPE=Release && cmake --build build/desktop --config Release
+# Uses an installed SDL3 with -DVYPER_SYSTEM_SDL=ON; otherwise downloads SDL's source and builds it in.
+cmake_minimum_required(VERSION 3.20)
+project(VyperPlayer VERSION 1.1 LANGUAGES C)
+option(VYPER_SYSTEM_SDL "Use an installed SDL3" OFF)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")   # no Visual C++ runtime needed on the player's PC
+if(VYPER_SYSTEM_SDL)
+  find_package(SDL3 REQUIRED CONFIG)
+  set(SDL SDL3::SDL3)
+else()
+  include(FetchContent)
+  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(SDL3
+    URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+    URL_HASH SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427)
+  FetchContent_MakeAvailable(SDL3)
+  set(SDL SDL3::SDL3-static)
+endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_executable(VyperPlayer WIN32 port/player.c)
+target_link_libraries(VyperPlayer PRIVATE ${SDL})
+set_target_properties(VyperPlayer PROPERTIES C_STANDARD 11)
+if(UNIX)
+  target_link_libraries(VyperPlayer PRIVATE m)
+endif()
+if(WIN32)
+  enable_language(RC)
+  file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/icon)
+  execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/port/windows/ico.py ${CMAKE_BINARY_DIR}/icon/vyper.ico COMMAND_ERROR_IS_FATAL ANY)
+  file(WRITE ${CMAKE_BINARY_DIR}/icon/vyper.rc "1 ICON \"vyper.ico\"\n")
+  target_sources(VyperPlayer PRIVATE ${CMAKE_BINARY_DIR}/icon/vyper.rc)
+endif()
+enable_testing()
+add_test(NAME player COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/port/test/check.py $<TARGET_FILE:VyperPlayer> --window)

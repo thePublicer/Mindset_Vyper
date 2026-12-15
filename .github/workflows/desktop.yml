@@ -1,0 +1,51 @@
+# Builds the Windows and Linux players and checks them on a small test disk of our own.  No game data is involved.
+name: Desktop players
+on:
+  push:
+    paths: ['port/**', 'tools/vyrun.c', 'tools/png.py', 'CMakeLists.txt', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: windows-x64, os: windows-2022, flags: -A x64 -T ClangCL}
+          - {name: linux-x64, os: ubuntu-22.04, flags: -DCMAKE_BUILD_TYPE=Release}
+          - {name: linux-arm64, os: ubuntu-22.04-arm, flags: -DCMAKE_BUILD_TYPE=Release}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what SDL needs to support each Linux desktop
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y xvfb build-essential pkg-config
+          libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev
+          libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev
+          libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev libwayland-dev libdecor-0-dev
+      - name: Build
+        shell: bash
+        run: cmake -B build/desktop ${{ matrix.flags }} && cmake --build build/desktop --config Release --parallel 4
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        env: {SDL_AUDIO_DRIVER: dummy}
+        run: xvfb-run -a ctest --test-dir build/desktop --output-on-failure --verbose
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        env: {SDL_AUDIO_DRIVER: dummy}
+        run: ctest --test-dir build/desktop -C Release --output-on-failure --verbose
+      - name: Package
+        shell: bash
+        run: |
+          D="VyperPlayer-${{ matrix.name }}"; mkdir "$D"
+          cp port/README.txt LICENSE "$D/"; cp build/desktop/_deps/sdl3-src/LICENSE.txt "$D/SDL3-LICENSE.txt"
+          if [ "$RUNNER_OS" = Windows ]; then cp build/desktop/Release/VyperPlayer.exe "$D/"; 7z a "$D.zip" "$D"
+          else cp build/desktop/VyperPlayer "$D/"; strip "$D/VyperPlayer"; ldd "$D/VyperPlayer"; tar czf "$D.tar.gz" "$D"; fi
+          ls -l "$D"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VyperPlayer-${{ matrix.name }}
+          path: VyperPlayer-${{ matrix.name }}.*

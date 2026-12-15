@@ -124,7 +124,8 @@ static void trap(int v){clk+=47;int ah=R[AX]>>8,al=R[AX]&255;
   default:if(v<8&&(r16(0,v*4)|r16(0,v*4+2))){push(fl());push(S[CS]);push(IP);IF_=0;IP=r16(0,v*4);S[CS]=r16(0,v*4+2);return;}
     unk[0x2100|v]++;}}
 /* ---- cpu ---- */
-static void szp(u32 v,int w){v&=w?0xffff:0xff;ZF=!v;SF=v>>(w?15:7)&1;PF=!(__builtin_popcount(v&255)&1);}
+static int even(u32 v){v&=255;v^=v>>4;v^=v>>2;v^=v>>1;return !(v&1);}
+static void szp(u32 v,int w){v&=w?0xffff:0xff;ZF=!v;SF=v>>(w?15:7)&1;PF=even(v);}
 static u32 alu(int op,u32 a,u32 b,int w){u32 m=w?0xffff:0xff,h=w?0x8000:0x80,r=0;int c=0;switch(op){
   case 2:c=CF;case 0:r=a+b+c;CF=r>m;OF=((a^r)&(b^r)&h)!=0;AF=((a^b^r)>>4)&1;break;
   case 3:c=CF;case 5:case 7:r=a-b-c;CF=(b+c)>a;OF=((a^b)&(a^r)&h)!=0;AF=((a^b^r)>>4)&1;break;
