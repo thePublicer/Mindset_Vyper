@@ -8,6 +8,7 @@ typedef uint64_t u64;
 static u8 N[0x110000]; static u32 src_at,dst_at;
 #define SRC(o) N[(src_at+(o))&0xFFFFF]
 #define DST(o) N[(dst_at+(u16)(o))&0xFFFFF]
+#define DST4(o) (*(u32*)&DST(o))
 static void set_src(u32 a){src_at=a;} static void set_dst(u32 a){dst_at=a;}
 #include "gfx.h"
 static long calls[256],bad[256],total;

@@ -1,7 +1,7 @@
 /* The Mindset graphics calls the game uses, for a PC: they draw into pages in ordinary memory.
  * No floating point and no large tables.  The same file is compiled for DOS and, in port/dos/check.c, next to the
  * desktop player, which compares every byte they draw.
- * The includer supplies SRC(offset) and DST(offset), far memory seen through windows set by set_src / set_dst(linear address). */
+ * The includer supplies SRC(offset), DST(offset) and DST4(offset) (four bytes), far memory seen through windows set by set_src / set_dst(linear address). */
 typedef struct{u16 ax,bx,cx,dx,si,di,es;}Regs;
 static struct{int mode,bits,rop,trans,active,flip,border,stride,height,x0,x1,y0,y1;u32 page[2],dst;u16 pal[16],isr_o,isr_s;int pal_dirty;}G;
 static u8 pen(u8 c){return G.bits==4?(c&15)*17:(c&3)*85;}
@@ -19,7 +19,10 @@ static int clip(int*x0,int*y0,int*x1,int*y1){int w=G.stride*8/G.bits;
   if(*x1>G.x1+1)*x1=G.x1+1;if(*y1>G.y1+1)*y1=G.y1+1;if(*x1>w)*x1=w;if(*y1>G.height)*y1=G.height;return *x1>*x0&&*y1>*y0;}
 static void fill(int x,int y,int X,int Y,u8 even,u8 odd){if(!clip(&x,&y,&X,&Y))return;
   int lb=x*G.bits,rb=X*G.bits,a=lb>>3,b=(rb-1)>>3;u8 lm=0xFF>>(lb&7),rm=0xFF<<(7-((rb-1)&7));int plain=!G.trans&&!(G.rop&7);
-  for(;y<Y;y++){u16 o=y*G.stride+a;for(int i=a;i<=b;i++,o++){u8 m=255,s=i&1?odd:even;if(i==a)m&=lm;if(i==b)m&=rm;DST(o)=plain&&m==255?s:mix8(DST(o),s,m);}}}
+  for(;y<Y;y++){u16 o=y*G.stride+a;int i=a;
+    if(plain&&b-a>5){u32 four=(i&1)?even|odd<<8:odd|even<<8;four|=four<<16; /* whole bytes in the middle, four at a time */
+      DST(o)=mix8(DST(o),i&1?odd:even,lm);i++;o++;for(;i+4<=b;i+=4,o+=4)DST4(o)=four;}
+    for(;i<=b;i++,o++){u8 m=255,s=i&1?odd:even;if(i==a)m&=lm;if(i==b)m&=rm;DST(o)=plain&&m==255?s:mix8(DST(o),s,m);}}}
 static void blit(u32 src,int stride,int sx,int sy,int dx,int dy,int w,int h,u16 mask,int upside){
   int x0=dx,y0=dy,x1=dx+w,y1=dy+h;if(w<=0||h<=0||!clip(&x0,&y0,&x1,&y1))return;
   int lb=x0*G.bits,rb=x1*G.bits,a=lb>>3,n=((rb-1)>>3)-a;u8 lm=0xFF>>(lb&7),rm=0xFF<<(7-((rb-1)&7));
@@ -58,7 +61,7 @@ static void gfx_call(Regs*r){
   case 0x14:G.x0=(s16)r->si;G.x1=(s16)r->di;G.y0=(s16)r->cx;G.y1=(s16)r->dx;break;
   case 0x15:r->si=G.x0;r->di=G.x1;r->cx=G.y0;r->dx=G.y1;break;
   case 0x1A:for(;n-->0;at+=16)ellipse(ox+AT(0),oy+AT(1),AT(2),AT(3),r->dx,r->dx>>8);break;
-  case 0x1E:for(u16 i=0;i<(u16)(G.stride*G.height);i+=2){DST(i)=r->bx;DST(i+1)=r->bx>>8;}break;
+  case 0x1E:for(u16 i=0;i<(u16)(G.stride*G.height);i+=4)DST4(i)=r->bx|(u32)r->bx<<16;break;
   }}
 static u8 cur_x[8],cur_y[8];
 static void text_call(Regs*r){int ah=r->ax>>8,pg=r->bx>>8&7,k=1;u8 c=pen(r->bx);

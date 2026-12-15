@@ -12,6 +12,7 @@ static inline void set_gs(u16 s){ASM("movw %0,%%gs"::"r"(s));}
 static u32 src_low,dst_low;
 #define SRC(o) (*(const FS u8*)(src_low+(u32)(o)))
 #define DST(o) (*(GS u8*)(dst_low+(u32)(u16)(o)))
+#define DST4(o) (*(GS u32*)(dst_low+(u32)(u16)(o)))
 static void set_src(u32 a){set_fs(a>>4);src_low=a&15;}
 static void set_dst(u32 a){set_gs(a>>4);dst_low=a&15;}
 void*memset(void*d,int c,u32 n){u8*p=d;while(n--){*p++=c;ASM("");}return d;}
