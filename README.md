@@ -26,9 +26,21 @@ game code or data.
 
 **Play in a browser:** https://thepublicer.github.io/Mindset_Vyper/ (you need your own `vyper.img`).
 
+**Windows and Linux:** download from [Releases](https://github.com/thePublicer/Mindset_Vyper/releases), unzip, start `VyperPlayer` and
+choose your `vyper.img`. These are for 64-bit Windows, and for Linux on Intel/AMD or ARM (Ubuntu 22.04, Debian 12 or newer). The
+builds are tested automatically on a small test disk, but the game itself has not been played on them yet.
+
+To build it yourself:
+
     make app        # macOS: writes "build/Vyper Player.app" (needs SDL3: brew install sdl3 pkgconf)
     make player     # just the program: build/player vyper.img
     make web        # writes build/vyper.html, the browser version in one file
+
+    # Windows and Linux (CMake; downloads and builds SDL3)
+    cmake -B build/desktop -DCMAKE_BUILD_TYPE=Release
+    cmake --build build/desktop --config Release
+
+On Windows add `-T ClangCL` to the first CMake command. `.github/workflows/desktop.yml` has the full recipe, including the packages Linux needs.
 
 `make web` needs a clang that can write WebAssembly (Apple's can) and its linker: `wasm-ld` from LLVM, or the one that comes
 with Rust. The page works offline, keeps your disk image in that browser and never uploads it. On phones it shows touch controls.
@@ -46,7 +58,7 @@ The first time, drop `vyper.img` on the window or press Return to choose it. The
 | Restart | Escape | Back |
 | Pause (also when the window loses focus) | Tab | Start |
 | Mute, TV / monitor colours, speed | M, C, - and = | |
-| Full screen, open another disk | Cmd-F, Cmd-O (browser: F, and a button) | |
+| Full screen, open another disk | F or F11, O (browser: F, and a button) | |
 
 Cheats are off until you turn them on:
 
