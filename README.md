@@ -60,7 +60,19 @@ The first time, drop `vyper.img` on the window or press Return to choose it. The
 | Mute, TV / monitor colours, speed | M, C, - and = | |
 | Full screen, open another disk | F or F11, O (browser: F, and a button) | |
 
-Cheats are off until you turn them on:
+### DOS prototype
+
+`make dos` writes `build/dos/VYPER.COM`, for a DOS PC with a 386 or better, VGA and about 250 KB of free memory. Put it in a folder with your
+`VYPER.IMG` and run `VYPER`. Here the game's own code runs directly on the PC's processor; `port/dos/` only loads it, moves it to free
+memory and stands in for the Mindset's graphics and input calls. It is limited to about 10 pictures a second, like the original.
+`port/dos/check.c` compares every drawing call with the desktop player.
+
+Keys are as above; F10 returns to DOS. Not done yet: sound and music, the title picture, pause, gamepads, cheats, and the picture shake. So far it
+has only run in DOSBox-X, not on a real PC.
+
+### Cheats
+
+Cheats (not in the DOS prototype) are off until you turn them on:
 
 | Cheat | Key |
 |---|---|

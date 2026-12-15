@@ -1,4 +1,4 @@
-.PHONY: all verify sources assets player app web
+.PHONY: all verify sources assets player app web dos
 
 all: verify
 
@@ -26,6 +26,10 @@ app: player
 # build/vyper.html, the browser version in one file.  It contains no game data.
 web: | build
 	sh port/web/build.sh
+
+# build/dos/VYPER.COM, the prototype for DOS PCs with a 386 and VGA
+dos: | build
+	sh port/dos/build.sh
 
 build:
 	mkdir -p build
