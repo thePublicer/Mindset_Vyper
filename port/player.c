@@ -1,47 +1,11 @@
 /* Vyper player: runs the player's own vyper.img in a window.  Contains no game code or data.
  *   Vyper [vyper.img]
  *   Vyper --test vyper.img seconds outdir ["second:cmd ..."]     no window; cmd = key=HHHH joy=UDLR12 joy=- shot=name
+ *                                                              cheats=1|2|4 gate sector=1-9 poke=SEG:OFS=VAL
  *   Vyper --selftest vyper.img seconds out.bmp                  real window and sound, then report and quit */
-#define VYPER_PLAYER
-#include "../tools/vyrun.c"
-#include "csp.h"
+#include "machine.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#define CPU_HZ 6000000
-#define FIELD (CPU_HZ/60)           /* clocks per display field */
-#define DISK_SIZE 166400
-#define DISK_CRC 0x8c2a1dd0u
-
-/* ---- sound: samples are made up to the moment of each register write ---- */
-static float abuf[RATE]; static int an; static uint64_t aclk;
-static void render(void){while(aclk+CPU_HZ/RATE<=clk){aclk+=CPU_HZ/RATE;float s=csp_sample();if(an<RATE)abuf[an++]=s;}}
-static void sound_event(int m,u16 mask,const u8*g){render();if(m)csp_mode(m);else csp_write(mask,g);}
-
-/* ---- machine ---- */
-static u16 sIP,sCS,sSP; static uint64_t next_field; static long fields,flips;
-static void boot(const u8*disk){memset(M,0,sizeof M);memset(R,0,sizeof R);memset(S,0,sizeof S);memset(pal,0,sizeof pal);
-  img=(u8*)disk;imglen=DISK_SIZE;memcpy(M+0x7C00,img,512);S[CS]=0x7c0;IP=0;R[SP]=0x500;IF_=1;DF=0;
-  mode=1;active=flip_pending=in_isr=nk=gfx_on=border=0;isr_o=isr_s=0;joy=0x3f;scrpos=0x8b;block_keys=1;outdir=".";
-  clk=aclk=gcp_done=0;next_field=FIELD;fields=flips=0;csp_init();on_sound=sound_event;}
-/* Run to the end of the current field, then start the game's display interrupt (line 199). */
-static void run_field(void){
-  while(clk<next_field){
-    if(in_isr&&S[CS]==0xF000&&IP==0xFFF0){IP=sIP;S[CS]=sCS;in_isr=0;if(R[SP]!=sSP)die("interrupt stack");continue;}
-    step();}
-  next_field+=FIELD;fields++;frame=fields;render();
-  if(flip_pending){active^=1;flip_pending=0;flips++;}
-  if(isr_s&&!in_isr){for(int g=0;g<100000&&!IF_;g++)step();
-    sIP=IP;sCS=S[CS];sSP=R[SP];push(0xF000);push(0xFFF0);IP=isr_o;S[CS]=isr_s;in_isr=1;}}
-static int in_game(void){return isr_s==0x110;}
-
-/* ---- picture ---- */
-static int monitor_colours;
-static u32 colour(u16 w){int r,g,b;if(monitor_colours){int i=w>>15&1;r=170*(w>>14&1)+85*i;g=170*(w>>13&1)+85*i;b=170*(w>>12&1)+85*i;}
-  else{r=w&7;g=w>>3&7;b=w>>6&7;r=r<<5|r<<2|r>>1;g=g<<5|g<<2|g>>1;b=b<<5|b<<2|b>>1;}return 0xFF000000u|r<<16|g<<8|b;}
-static u32 pix[200*320];
-static void picture(void){u32 b=active?0xBBE80:0xB8000,c[16];int st=mode==2?160:80;for(int i=0;i<16;i++)c[i]=colour(pal[i]);
-  for(int y=0;y<200;y++)for(int x=0;x<320;x++)pix[y*320+x]=c[gp(b,st,x,y)];}
-
 /* ---- test mode ---- */
 static int test(int n,char**v){size_t len;u8*d=SDL_LoadFile(v[2],&len);if(!d||len!=DISK_SIZE||n<5){fprintf(stderr,"bad arguments or disk\n");return 1;}
   boot(d);outdir=v[4];const char*sc=n>5?v[5]:"";int secs=atoi(v[3]);char p[600];snprintf(p,sizeof p,"%s/test.wav",outdir);
@@ -50,6 +14,7 @@ static int test(int n,char**v){size_t len;u8*d=SDL_LoadFile(v[2],&len);if(!d||le
     for(const char*q=sc;*q;){char*e;double t=strtod(q,&e);char cmd[64]={0};int k=0;q=*e==':'?e+1:e;while(*q&&*q!=' '&&k<63)cmd[k++]=*q++;while(*q==' ')q++;
       if((long)(t*60+.5)!=f)continue;if(!strncmp(cmd,"key=",4))keys[nk++]=strtol(cmd+4,0,16);else if(!strncmp(cmd,"shot=",5))shot(cmd+5);
       else if(!strncmp(cmd,"joy=",4)){joy=0x3f;for(char*j=cmd+4;*j;j++){char*z=strchr("UDLR12",*j);if(z)joy&=~(1<<(z-"UDLR12"));}}
+      else if(!strncmp(cmd,"cheats=",7))cheats=atoi(cmd+7);else if(!strcmp(cmd,"gate"))want_gate=1;else if(!strncmp(cmd,"sector=",7))go_to_sector(atoi(cmd+7)-1);
       else if(!strncmp(cmd,"poke=",5)){unsigned s,a,x;sscanf(cmd+5,"%x:%x=%x",&s,&a,&x);w16(s,a,x);}}
     run_field();
     for(int i=0;i<an;i++){s16 x=SDL_clamp(abuf[i],-1.f,1.f)*32000;fwrite(&x,2,1,o);sum+=abuf[i]*abuf[i];if(fabsf(abuf[i])>pk)pk=fabsf(abuf[i]);}ns+=an;an=0;
@@ -70,6 +35,13 @@ static void SDLCALL chosen(void*u,const char*const*l,int f){(void)u;(void)f;if(l
 static const struct{SDL_Scancode sc;u16 code;}KEY[]={{SDL_SCANCODE_SPACE,0x3920},{SDL_SCANCODE_P,0x1970},{SDL_SCANCODE_RETURN,0x1c0d},{SDL_SCANCODE_ESCAPE,0x011b}};
 static const struct{SDL_Scancode sc;int bit;}JOY[]={{SDL_SCANCODE_UP,0},{SDL_SCANCODE_DOWN,1},{SDL_SCANCODE_LEFT,2},{SDL_SCANCODE_RIGHT,3},{SDL_SCANCODE_W,0},{SDL_SCANCODE_S,1},
   {SDL_SCANCODE_A,2},{SDL_SCANCODE_D,3},{SDL_SCANCODE_Z,4},{SDL_SCANCODE_LCTRL,4},{SDL_SCANCODE_X,5},{SDL_SCANCODE_LSHIFT,5},{SDL_SCANCODE_RSHIFT,5}};
+static char note[80]; static Uint64 note_until;
+static void say(const char*f,...){va_list a;va_start(a,f);SDL_vsnprintf(note,sizeof note,f,a);va_end(a);note_until=SDL_GetTicks()+2000;}
+static bool cheat_key(SDL_Scancode sc){static const char*N[]={"Endless fuel","Shield","Missiles always destroy targets"};
+  if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_3){int b=sc-SDL_SCANCODE_1;cheats^=1<<b;say("%s: %s",N[b],cheats>>b&1?"on":"off");return true;}
+  if(sc==SDL_SCANCODE_G){if(in_game()){want_gate=1;say("All targets destroyed");}return true;}
+  if(sc==SDL_SCANCODE_N||sc==SDL_SCANCODE_B){int s=want_sector>=0?want_sector:sector_now();if(s<0)return true;s=(s+(sc==SDL_SCANCODE_N?1:8))%9;go_to_sector(s);say("Sector %d",s+1);return true;}
+  return false;}
 static void press(u16 k){if(nk<60)keys[nk++]=k;}
 
 int main(int n,char**v){
@@ -115,6 +87,7 @@ int main(int n,char**v){
         if(sc==SDL_SCANCODE_C){monitor_colours^=1;break;}
         if(sc==SDL_SCANCODE_MINUS){speed=SDL_max(.5,speed-.05);break;}
         if(sc==SDL_SCANCODE_EQUALS){speed=SDL_min(2,speed+.05);break;}
+        if(cheat_key(sc))break;
         int hit=0;for(int i=0;i<4;i++)if(KEY[i].sc==sc){press(KEY[i].code);hit=1;}
         if(!hit&&!in_game())press(0x3920);
         break;}}
@@ -140,6 +113,8 @@ int main(int n,char**v){
     if(have_disk){picture();SDL_UpdateTexture(tex,0,pix,320*4);
       float h=SDL_min(H/1.06f,W/1.06f*3/4),w=h*4/3;SDL_FRect r={(W-w)/2+((scrpos&15)-11)*w/160,(H-h)/2+((scrpos>>4)-8)*h/100,w,h};SDL_RenderTexture(ren,tex,0,&r);
       if(paused){SDL_SetRenderDrawBlendMode(ren,SDL_BLENDMODE_BLEND);SDL_SetRenderDrawColor(ren,0,0,0,120);SDL_RenderFillRect(ren,0);}
+      if(SDL_GetTicks()<note_until){float z=SDL_max(1,(int)(W/480)),tw=strlen(note)*8+12;SDL_SetRenderScale(ren,z,z);SDL_FRect q={8,8,tw,20};
+        SDL_SetRenderDrawColor(ren,0,0,0,255);SDL_RenderFillRect(ren,&q);SDL_SetRenderDrawColor(ren,255,255,255,255);SDL_RenderDebugText(ren,14,14,note);SDL_SetRenderScale(ren,1,1);}
     }else{float z=SDL_max(1,W/480);SDL_SetRenderScale(ren,z,z);SDL_SetRenderDrawColor(ren,255,255,255,255);
       SDL_RenderDebugText(ren,40,60,"VYPER PLAYER");SDL_RenderDebugText(ren,40,84,"Drop your vyper.img on this window,");SDL_RenderDebugText(ren,40,98,"or press Return to choose it.");
       char t[256];SDL_strlcpy(t,why,sizeof t);char*s=t;for(int y=126;s&&*s;y+=14){char*q=strchr(s,'\n');if(q)*q++=0;SDL_RenderDebugText(ren,40,y,s);s=q;}SDL_SetRenderScale(ren,1,1);}

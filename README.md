@@ -26,6 +26,10 @@ game code or data.
 
     make app        # macOS: writes "build/Vyper Player.app" (needs SDL3: brew install sdl3 pkgconf)
     make player     # just the program: build/player vyper.img
+    make web        # writes build/vyper.html, the browser version in one file
+
+`make web` needs a clang that can write WebAssembly (Apple's can) and its linker: `wasm-ld` from LLVM, or the one that comes
+with Rust. The page works offline, keeps your disk image in that browser and never uploads it. On phones it shows touch controls.
 
 The first time, drop `vyper.img` on the window or press Return to choose it. The player remembers where it is.
 
@@ -40,7 +44,19 @@ The first time, drop `vyper.img` on the window or press Return to choose it. The
 | Restart | Escape | Back |
 | Pause (also when the window loses focus) | Tab | Start |
 | Mute, TV / monitor colours, speed | M, C, - and = | |
-| Full screen, open another disk | Cmd-F, Cmd-O | |
+| Full screen, open another disk | Cmd-F, Cmd-O (browser: F, and a button) | |
+
+Cheats are off until you turn them on:
+
+| Cheat | Key |
+|---|---|
+| Endless fuel | 1 |
+| Shield: shots, buildings and tunnel walls do no harm | 2 |
+| Missiles destroy targets that are not flashing | 3 |
+| Destroy all 16 targets: opens the gate, or wins in sector 9 | G |
+| Next / previous sector | N / B |
+
+They work by stepping past a few places in the running game (`port/machine.h`); the disk is never changed.
 
 Speed is set to match two facts measured on real machines (in Mindset_Rust's `docs/ACCURACY.md`): the title music's beat, and about
 10 pictures a second in flight. It is an estimate in between. Sound is a model of the sound processor, not an exact
@@ -57,7 +73,7 @@ emulation, and the text font is a plain one drawn for this project. Hits make th
 | `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
 | `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
 | `assets/screens` | pictures made by running the disk in `tools/vyrun.c` |
-| `port/` | the playable version |
+| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page |
 | `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
 
     make            # assemble, rebuild the disk, compare

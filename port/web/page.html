@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vyper Player</title>
+<style>
+:root{--bg:#14121f;--panel:#1f1c30;--line:#3a3555;--text:#ece9f7;--soft:#a9a3c4;--on:#ffb35c;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:16px}
+#stage{position:relative;aspect-ratio:4/3;max-height:78vh;margin:0 auto;background:#0b0a12;overflow:hidden;border-radius:4px}
+#stage:fullscreen{max-height:none;border-radius:0;width:100vw;height:100vh;aspect-ratio:auto}
+canvas{position:absolute;image-rendering:pixelated;touch-action:none}
+#cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;background:rgba(11,10,18,.82);border:0;width:100%;color:inherit;font:inherit}
+#cover[hidden]{display:none}
+#cover h1{font-size:26px;margin:0}
+#cover p{margin:0;max-width:44ch}
+#problem{color:#ff9d9d}
+button,select,.file{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+button:hover,.file:hover{border-color:var(--soft)}
+button:focus-visible,select:focus-visible,input:focus-visible,.file:focus-within{outline:2px solid var(--on);outline-offset:2px}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#201400}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+h2{font-size:15px;margin:0 8px 0 0;min-width:4.5em}
+kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--soft)}
+button[aria-pressed=true] kbd{color:inherit;border-color:rgba(0,0,0,.4)}
+table{border-collapse:collapse;margin-top:8px}
+td,th{padding:3px 18px 3px 0;text-align:left;font-weight:400;vertical-align:top}
+th{color:var(--soft)}
+details{margin-top:16px}
+summary{cursor:pointer}
+.soft{color:var(--soft);font-size:13px}
+#touch{display:none;justify-content:space-between;margin-top:12px;gap:16px;user-select:none;-webkit-user-select:none;touch-action:none}
+@media (pointer:coarse){#touch{display:flex}}
+#pad{width:150px;height:150px;border-radius:50%;background:var(--panel);border:1px solid var(--line);position:relative;touch-action:none}
+#knob{position:absolute;left:50px;top:50px;width:50px;height:50px;border-radius:50%;background:var(--line)}
+.fire{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fire button{min-width:84px;min-height:56px;touch-action:none}
+.fire button.down{background:var(--on);color:#201400}
+</style>
+</head>
+<body>
+<main>
+<div id="stage">
+  <canvas id="c" width="320" height="200" aria-label="Game screen"></canvas>
+  <div id="cover">
+    <h1 id="head">Vyper Player</h1>
+    <p id="say">Choose your own <b>vyper.img</b>, or drop it here. It stays in this browser and is never uploaded.</p>
+    <p id="problem" role="alert"></p>
+    <label class="file" id="choose">Choose vyper.img<input type="file" id="file"></label>
+    <button id="go" hidden>Play</button>
+  </div>
+</div>
+<div id="touch">
+  <div id="pad" aria-label="Steering pad"><div id="knob"></div></div>
+  <div class="fire">
+    <button data-joy="16">Fire</button><button data-joy="32">Throttle</button>
+    <button data-key="0x3920">Weapon</button><button data-key="0x1c0d">Scanner</button>
+  </div>
+</div>
+<div class="row" role="group" aria-labelledby="hg"><h2 id="hg">Game</h2>
+  <button id="pause">Pause <kbd>Tab</kbd></button>
+  <button id="restart">Restart <kbd>Esc</kbd></button>
+  <button id="mute" aria-pressed="false">Mute <kbd>M</kbd></button>
+  <button id="colours" aria-pressed="false">Monitor colours <kbd>C</kbd></button>
+  <button id="full">Full screen <kbd>F</kbd></button>
+  <label>Speed <select id="speed"><option value=".5">50%</option><option value=".75">75%</option><option value="1" selected>100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
+</div>
+<div class="row" role="group" aria-labelledby="hc"><h2 id="hc">Cheats</h2>
+  <button class="cheat" data-bit="1" aria-pressed="false">Endless fuel <kbd>1</kbd></button>
+  <button class="cheat" data-bit="2" aria-pressed="false">Shield <kbd>2</kbd></button>
+  <button class="cheat" data-bit="4" aria-pressed="false">Missiles always destroy targets <kbd>3</kbd></button>
+  <button id="gate">Destroy all targets <kbd>G</kbd></button>
+  <label>Sector <select id="sector"></select></label> <span class="soft"><kbd>N</kbd> next <kbd>B</kbd> back</span>
+</div>
+<details open><summary>Controls</summary>
+<table>
+<tr><th>Steer (up dives, down climbs)</th><td><kbd>arrows</kbd> or <kbd>W A S D</kbd></td><td>stick or D-pad</td></tr>
+<tr><th>Fire</th><td><kbd>Z</kbd> or <kbd>Ctrl</kbd></td><td>A</td></tr>
+<tr><th>Throttle: hold, then up is faster</th><td><kbd>X</kbd> or <kbd>Shift</kbd></td><td>B or right shoulder</td></tr>
+<tr><th>Laser / missile</th><td><kbd>Space</kbd></td><td>X</td></tr>
+<tr><th>Scanner view</th><td><kbd>Return</kbd></td><td>Y</td></tr>
+<tr><th>Crosshair</th><td><kbd>P</kbd></td><td>left shoulder</td></tr>
+</table>
+<p class="soft">Shoot down an enemy to make a target flash, then hit the flashing target with a missile. The screen flashes when you are hit, as in the original.</p>
+</details>
+<p class="soft"><button id="forget">Use a different disk</button> This page contains no game code or data.</p>
+</main>
+<script>
+"use strict";
+const WASM="@WASM@", $=s=>document.getElementById(s), STORE="vyper.img";
+let vm, mem, ready=false, running=false, muted=false, cheats=0, debt=0, last=0, audio=null, gain=null, playAt=0;
+const canvas=$("c"), ctx=canvas.getContext("2d"), picture=ctx.createImageData(320,200), stage=$("stage");
+for(let i=1;i<=9;i++)$("sector").add(new Option(i,i-1));
+
+/* ---- disk ---- */
+function remember(b){try{let s="";for(const x of b)s+=String.fromCharCode(x);localStorage.setItem(STORE,btoa(s));}catch(e){/* private window: ask again next time */}}
+function recall(){try{const s=localStorage.getItem(STORE);return s&&Uint8Array.from(atob(s),c=>c.charCodeAt(0));}catch(e){return null;}}
+function insert(b){
+  $("problem").textContent="";
+  if(b.length===vm.disk_size()){new Uint8Array(mem.buffer,vm.disk_buffer(),b.length).set(b);if(vm.disk_ok()){vm.start();ready=true;remember(b);cover("Vyper","Ready to play. Press any key or this button.","Play");return true;}}
+  ready=false;cover("Vyper Player","Choose your own vyper.img, or drop it here. It stays in this browser and is never uploaded.");
+  $("problem").textContent="That is not the disk this player knows. It needs the 166,400-byte vyper.img.";return false;}
+async function open(f){if(f)insert(new Uint8Array(await f.arrayBuffer()));}
+$("file").onchange=e=>{open(e.target.files[0]);e.target.value="";};
+addEventListener("dragover",e=>e.preventDefault());
+addEventListener("drop",e=>{e.preventDefault();open(e.dataTransfer.files[0]);});
+$("forget").onclick=()=>{try{localStorage.removeItem(STORE);}catch(e){}running=ready=false;cover("Vyper Player","Choose your own vyper.img, or drop it here. It stays in this browser and is never uploaded.");};
+
+function cover(head,say,go){$("head").textContent=head;$("say").textContent=say;$("cover").hidden=false;$("go").hidden=!go;$("go").textContent=go||"";$("choose").hidden=!!go;}
+function play(){if(!ready)return;
+  if(!audio){const A=window.AudioContext||window.webkitAudioContext;if(A){try{audio=new A({sampleRate:48000});}catch(e){audio=new A();}gain=audio.createGain();gain.connect(audio.destination);gain.gain.value=muted?0:1;}}
+  if(audio)audio.resume();
+  running=true;last=performance.now();debt=0;$("cover").hidden=true;if(document.activeElement)document.activeElement.blur();}
+function pause(){if(!running)return;running=false;held.clear();cover("Paused","Press any key or this button.","Continue");}
+$("go").onclick=play;$("pause").onclick=()=>running?pause():play();
+addEventListener("blur",()=>{held.clear();if(running&&vm.playing())pause();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
+
+/* ---- controls ---- */
+const JOY={ArrowUp:1,KeyW:1,ArrowDown:2,KeyS:2,ArrowLeft:4,KeyA:4,ArrowRight:8,KeyD:8,KeyZ:16,ControlLeft:16,ControlRight:16,KeyX:32,ShiftLeft:32,ShiftRight:32};
+const KEYS={Space:0x3920,KeyP:0x1970,Enter:0x1c0d,Escape:0x011b};
+const held=new Set();let touch=0,buttons=[];
+const flip=(b,on)=>b.setAttribute("aria-pressed",on);
+function cheat(bit){cheats^=bit;vm.set_cheats(cheats);document.querySelectorAll(".cheat").forEach(b=>flip(b,!!(cheats&b.dataset.bit)));}
+function jump(d){const s=vm.sector();if(s>=0)vm.jump((s+d+9)%9);}
+function mute(){muted=!muted;if(gain)gain.gain.value=muted?0:1;flip($("mute"),muted);}
+let monitor=false;function colours(){monitor=!monitor;vm.set_monitor(+monitor);flip($("colours"),monitor);}
+function full(){document.fullscreenElement?document.exitFullscreen():stage.requestFullscreen&&stage.requestFullscreen();}
+const HOT={Tab:pause,KeyM:mute,KeyC:colours,KeyF:full,Digit1:()=>cheat(1),Digit2:()=>cheat(2),Digit3:()=>cheat(4),KeyG:()=>vm.open_gate(),KeyN:()=>jump(1),KeyB:()=>jump(-1)};
+const onControl=e=>e.target.closest&&e.target.closest("button,select,input,summary,label");
+addEventListener("keydown",e=>{
+  if(e.metaKey||e.altKey||!vm)return;
+  if(!running){if(!ready||onControl(e)||e.code==="Tab"||e.repeat)return;e.preventDefault();play();return;}
+  if(e.target.closest&&e.target.closest("select"))return;
+  if(onControl(e)&&(e.code==="Space"||e.code==="Enter"))return;
+  if(JOY[e.code]||KEYS[e.code]||HOT[e.code])e.preventDefault();
+  if(e.repeat)return;
+  if(HOT[e.code])HOT[e.code]();
+  else if(KEYS[e.code])vm.press(KEYS[e.code]);
+  else if(JOY[e.code]){held.add(e.code);if(!vm.playing())vm.press(0x3920);}
+  else if(!vm.playing())vm.press(0x3920);});
+addEventListener("keyup",e=>held.delete(e.code));
+/* keep the keyboard on the game after a click */
+document.querySelectorAll(".row button,.row select").forEach(b=>b.addEventListener(b.tagName==="SELECT"?"change":"click",e=>{if(e.detail||b.tagName==="SELECT")b.blur();}));
+$("restart").onclick=()=>{if(ready)vm.press(0x011b);};$("mute").onclick=mute;$("colours").onclick=colours;$("full").onclick=full;$("gate").onclick=()=>vm.open_gate();
+$("sector").onchange=e=>vm.jump(+e.target.value);
+document.querySelectorAll(".cheat").forEach(b=>b.onclick=()=>cheat(+b.dataset.bit));
+canvas.onclick=()=>{if(running&&!vm.playing())vm.press(0x3920);};
+
+const pad=$("pad"),knob=$("knob");
+function steer(e){const r=pad.getBoundingClientRect(),x=e.clientX-r.left-75,y=e.clientY-r.top-75;touch&=48;
+  if(y<-22)touch|=1;if(y>22)touch|=2;if(x<-22)touch|=4;if(x>22)touch|=8;
+  const k=Math.min(1,50/Math.hypot(x,y)||0);knob.style.transform=`translate(${x*k}px,${y*k}px)`;}
+pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);steer(e);};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))steer(e);};
+pad.onpointerup=pad.onpointercancel=()=>{touch&=48;knob.style.transform="";};
+document.querySelectorAll(".fire button").forEach(b=>{const j=+b.dataset.joy;
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add("down");if(!running)return play();if(!vm.playing())vm.press(0x3920);else if(j)touch|=j;else vm.press(+b.dataset.key);};
+  b.onpointerup=b.onpointercancel=()=>{b.classList.remove("down");touch&=~j;};});
+
+function gamepad(){const p=[...(navigator.getGamepads?navigator.getGamepads():[])].find(Boolean);if(!p)return 0;
+  const on=i=>!!(p.buttons[i]&&p.buttons[i].pressed),hit=i=>on(i)&&!buttons[i];let j=0;
+  if(p.axes[1]<-.4||on(12))j|=1;if(p.axes[1]>.4||on(13))j|=2;if(p.axes[0]<-.4||on(14))j|=4;if(p.axes[0]>.4||on(15))j|=8;
+  if(on(0))j|=16;if(on(1)||on(5)||on(7))j|=32;
+  const any=p.buttons.some((b,i)=>hit(i));
+  if(hit(9))running?pause():play();else if(!running){if(any)play();}
+  else if(any&&!vm.playing())vm.press(0x3920);
+  else{if(hit(2))vm.press(0x3920);if(hit(3))vm.press(0x1c0d);if(hit(4))vm.press(0x1970);if(hit(8))vm.press(0x011b);}
+  buttons=p.buttons.map(b=>b.pressed);return j;}
+
+/* ---- sound: short pieces queued end to end, a little ahead of now ---- */
+function sound(){const n=vm.sound_count();if(!n||!audio||audio.state!=="running")return;
+  const now=audio.currentTime;if(playAt<now+.01)playAt=now+.06;if(playAt>now+.2)return;
+  const b=audio.createBuffer(1,n,48000);b.getChannelData(0).set(new Float32Array(mem.buffer,vm.sound(),n));
+  const s=audio.createBufferSource();s.buffer=b;s.connect(gain);s.start(playAt);playAt+=n/48000;}
+
+/* ---- picture ---- */
+function layout(){const W=stage.clientWidth,H=stage.clientHeight,h=Math.min(H/1.06,W/1.06*3/4),w=h*4/3,p=vm.screen_position();
+  canvas.style.width=w+"px";canvas.style.height=h+"px";canvas.style.left=(W-w)/2+((p&15)-11)*w/160+"px";canvas.style.top=(H-h)/2+((p>>4)-8)*h/100+"px";
+  stage.style.background="#"+vm.border_colour().toString(16).padStart(6,"0");}
+function show(){picture.data.set(new Uint8ClampedArray(mem.buffer,vm.draw(),256000));ctx.putImageData(picture,0,0);layout();
+  const s=vm.sector();if(s>=0&&document.activeElement!==$("sector"))$("sector").value=s;}
+function loop(t){requestAnimationFrame(loop);const g=gamepad();if(!ready)return;
+  if(running){let j=g|touch;for(const k of held)j|=JOY[k]||0;vm.set_joystick(63&~j);
+    debt+=Math.min((t-last)/1000,.1)*60*$("speed").value;last=t;if(debt<0)debt=0;
+    try{while(debt>=1){vm.field();debt--;}}catch(e){running=ready=false;cover("The game stopped","Something went wrong inside the player. Reload the page to start again.");return;}
+    sound();}
+  show();}
+(async()=>{const bytes=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));
+  const{instance}=await WebAssembly.instantiate(bytes,{env:{sin:Math.sin,cos:Math.cos,stop(){throw new Error("stopped");}}});
+  vm=instance.exports;mem=vm.memory;const d=recall();if(d)insert(d);requestAnimationFrame(loop);})()
+  .catch(()=>cover("This browser cannot run the player","It needs WebAssembly, which every current browser has."));
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-.PHONY: all verify sources assets player app
+.PHONY: all verify sources assets player app web
 
 all: verify
 
@@ -22,6 +22,10 @@ player: | build
 # build/Vyper Player.app, with SDL3 inside it.  It contains no game data.
 app: player
 	sh port/macos/bundle.sh
+
+# build/vyper.html, the browser version in one file.  It contains no game data.
+web: | build
+	sh port/web/build.sh
 
 build:
 	mkdir -p build
