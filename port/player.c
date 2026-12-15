@@ -116,7 +116,8 @@ int main(int n,char**v){
     u32 bc=have_disk?colour(pal[border]):0xFF101020;SDL_SetRenderDrawColor(ren,bc>>16,bc>>8,bc,255);SDL_RenderClear(ren);
     int W,H;SDL_GetRenderOutputSize(ren,&W,&H);
     if(have_disk){picture();SDL_UpdateTexture(tex,0,pix,320*4);
-      float h=SDL_min(H/1.06f,W/1.06f*3/4),w=h*4/3;SDL_FRect r={(W-w)/2+((scrpos&15)-11)*w/160,(H-h)/2+((scrpos>>4)-8)*h/100,w,h};SDL_RenderTexture(ren,tex,0,&r);
+      /* INT EEh/03h: a step is 7.4 of the Mindset's 640 dots across and 5.33 of its 400 lines down; 8Bh is the middle */
+      float h=SDL_min(H/1.06f,W/1.06f*3/4),w=h*4/3;SDL_FRect r={(W-w)/2+((scrpos&15)-11)*w*37/3200,(H-h)/2+((scrpos>>4)-8)*h/75,w,h};SDL_RenderTexture(ren,tex,0,&r);
       if(paused){SDL_SetRenderDrawBlendMode(ren,SDL_BLENDMODE_BLEND);SDL_SetRenderDrawColor(ren,0,0,0,120);SDL_RenderFillRect(ren,0);}
       if(SDL_GetTicks()<note_until){float z=SDL_max(1,(int)(W/480)),tw=strlen(note)*8+12;SDL_SetRenderScale(ren,z,z);SDL_FRect q={8,8,tw,20};
         SDL_SetRenderDrawColor(ren,0,0,0,255);SDL_RenderFillRect(ren,&q);SDL_SetRenderDrawColor(ren,255,255,255,255);SDL_RenderDebugText(ren,14,14,note);SDL_SetRenderScale(ren,1,1);}

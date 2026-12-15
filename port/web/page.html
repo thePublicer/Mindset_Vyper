@@ -178,8 +178,9 @@ function sound(){const n=vm.sound_count();if(!n||!audio||audio.state!=="running"
   const s=audio.createBufferSource();s.buffer=b;s.connect(gain);s.start(playAt);playAt+=n/48000;}
 
 /* ---- picture ---- */
+/* screen position: a step is 7.4 of the Mindset's 640 dots across and 5.33 of its 400 lines down; 8Bh is the middle */
 function layout(){const W=stage.clientWidth,H=stage.clientHeight,h=Math.min(H/1.06,W/1.06*3/4),w=h*4/3,p=vm.screen_position();
-  canvas.style.width=w+"px";canvas.style.height=h+"px";canvas.style.left=(W-w)/2+((p&15)-11)*w/160+"px";canvas.style.top=(H-h)/2+((p>>4)-8)*h/100+"px";
+  canvas.style.width=w+"px";canvas.style.height=h+"px";canvas.style.left=(W-w)/2+((p&15)-11)*w*37/3200+"px";canvas.style.top=(H-h)/2+((p>>4)-8)*h/75+"px";
   stage.style.background="#"+vm.border_colour().toString(16).padStart(6,"0");}
 function show(){picture.data.set(new Uint8ClampedArray(mem.buffer,vm.draw(),256000));ctx.putImageData(picture,0,0);layout();
   const s=vm.sector();if(s>=0&&document.activeElement!==$("sector"))$("sector").value=s;}
