@@ -91,6 +91,17 @@ jump:   .long 0
         entry   int_ef, on_graphics
         entry   int_ee, on_system
         entry   int_10, on_text
+        entry   int_f1, on_hook
+
+# Division overflow, which the game counts on: its own handler puts in a limit value.  The Mindset's 80186 returns to the
+# instruction after the division; a 286 or later returns to the division itself, and would do it again.  All are 2 bytes long.
+        .globl int_00
+int_00: push    bp
+        mov     bp, sp
+        add     word ptr [bp+2], 2
+        pop     bp
+        inc     word ptr cs:[overflows]
+        ljmp    cs:[game_00]
 
 # 60 times a second.  Runs the game's own display interrupt on a stack of ours, then shows a finished picture.
         .globl int_08
@@ -178,6 +189,8 @@ int_09: push    ds
         mov     ax, cs
         mov     ds, ax
         push    es
+        push    fs
+        push    gs
         mov     es, ax
         in      al, 0x60
         movzx   eax, al
@@ -190,6 +203,8 @@ int_09: push    ds
         cld
         ccall   on_key
         lss     esp, cs:[key_esp]
+        pop     gs
+        pop     fs
         pop     es
         test    al, al
         popad
@@ -245,7 +260,7 @@ show_four:
 
         .bss
         .balign 4
-        .globl regs, old_08, old_09, ticks, dos_clock, game_isr, ready, in_tick, under, four_table
+        .globl regs, old_08, old_09, ticks, dos_clock, game_isr, ready, in_tick, under, four_table, save_ds, save_esp, game_00, overflows
 regs:       .skip 16
 # each _ss must directly follow its _esp: LSS loads the two together
 save_esp:   .skip 4
@@ -259,6 +274,8 @@ key_ss:     .skip 4
 sb_esp:     .skip 4
 sb_ss:      .skip 4
 old_08:     .skip 4
+game_00:    .skip 4
+overflows:  .skip 4
 old_09:     .skip 4
 game_isr:   .skip 4
 ticks:      .skip 4
@@ -269,9 +286,9 @@ in_tick:    .skip 4
 four_table: .skip 1024
         .skip 1024
 call_stack_top:
-        .skip 1024
+        .skip 2048
 tick_stack_top:
-        .skip 512
+        .skip 1024
 key_stack_top:
         .skip 1024
 sb_stack_top:

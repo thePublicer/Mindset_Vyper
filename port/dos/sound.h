@@ -3,6 +3,7 @@
  * SND_RATE samples a second, unsigned 8-bit.  Envelopes and sweeps move in steps of 3.2 ms, as in the original. */
 #define SND_RATE 11111                    /* Sound Blaster time constant 166 */
 static struct{int mode,n;u8 up[4],env[4];int v[4];u32 f[4],ph[4],lfo[4],alfo[4];u8 r[26];u32 scale;u32 rnd;int left,frac;s32 low;}C;
+static volatile u8 snd_hush; /* paused: silence, and everything waits */
 static volatile u16 snd_mask;static volatile u8 snd_mode;static u8 snd_regs[26]; /* what the game has asked for since the last block */
 static const u8 GROUP[17]={0,1,2,4,6,8,10,11,12,13,14,16,18,20,21,24,26};
 static signed char SIN[256];
@@ -31,6 +32,7 @@ static u32 snd_pitch(int k,int n){u32 f=C.f[k];
   if(k<2&&C.r[1]>>(4+k)&1){C.lfo[k]+=C.r[22+2*k]*471859u*n;f=(f&0xFF00)|(128+SIN[C.lfo[k]>>24]);}return f;}
 static int snd_loud(int k,int n){if(C.r[1]>>k&1){C.alfo[k]+=C.r[14+2*k]*471859u*n;return 64+(SIN[C.alfo[k]>>24]>>1);}return C.v[k];}
 static void snd_render(u8*out,int count){static s16 mix[40];
+  if(snd_hush){while(count--)*out++=128;return;}
   while(count>0){
     if(C.left<=0){snd_step();C.frac+=36408;C.left=35+(C.frac>>16);C.frac&=0xFFFF;} /* 3.2 ms = 35.5555 samples */
     int n=C.left;if(n>count)n=count;if((C.r[1]&0x3F)&&n>8)n=8;

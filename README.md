@@ -72,12 +72,14 @@ Sound Blaster version follows the desktop player closely; on the AdLib the music
 chooses the AdLib, `/Q` turns sound off (a slow 386 runs the game faster that way) and `/N` skips the title. `port/dos/soundcheck.c` compares the
 sound with the desktop player.
 
-Keys are as above; F10 returns to DOS. Not done yet: pause, gamepads, cheats, and the picture shake. So far it
+Keys are as above, with Tab for pause; F10 returns to DOS. An analogue joystick on the game port is used if one is connected (leave it
+centred while the program starts): button 1 fires, 2 is the throttle, and on a four-button pad 3 changes weapon and 4 is the scanner.
+`/J` ignores it. The cheats below work too, and say on the screen what they did. Not done yet: the picture shake. So far it
 has only run in DOSBox-X, not on a real PC.
 
 ### Cheats
 
-Cheats (not in the DOS prototype) are off until you turn them on:
+Cheats are off until you turn them on:
 
 | Cheat | Key |
 |---|---|
@@ -87,7 +89,7 @@ Cheats (not in the DOS prototype) are off until you turn them on:
 | Destroy all 16 targets: opens the gate, or wins in sector 9 | G |
 | Next / previous sector | N / B |
 
-They work by stepping past a few places in the running game (`port/machine.h`); the disk is never changed.
+They work by stepping past a few places in the running game (`port/machine.h`, and `port/dos/extras.h` for DOS); the disk is never changed.
 
 Speed is set to match two facts measured on real machines (in Mindset_Rust's `docs/ACCURACY.md`): the title music's beat, and about
 10 pictures a second in flight. It is an estimate in between. Sound is a model of the sound processor, not an exact
