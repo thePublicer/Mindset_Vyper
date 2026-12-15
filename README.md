@@ -74,8 +74,9 @@ sound with the desktop player.
 
 Keys are as above, with Tab for pause; F10 returns to DOS. An analogue joystick on the game port is used if one is connected (leave it
 centred while the program starts): button 1 fires, 2 is the throttle, and on a four-button pad 3 changes weapon and 4 is the scanner.
-`/J` ignores it. The cheats below work too, and say on the screen what they did. Not done yet: the picture shake. So far it
-has only run in DOSBox-X, not on a real PC.
+`/J` ignores it. The cheats below work too, and say on the screen what they did. The picture shakes
+as on the Mindset when you are hit, crash or scrape a tunnel wall; VGA has no room around the picture, so the edge that moves off is
+lost for that moment. So far it has only run in DOSBox-X, not on a real PC.
 
 ### Cheats
 

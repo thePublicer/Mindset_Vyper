@@ -258,6 +258,35 @@ show_four:
         pop     ebp
         .byte   0x66, 0xc3
 
+# void show_part(u32 page_seg, u32 from, u32 to, u32 bytes): part of one row, 4 pixels a byte, to mode 13h
+        .globl show_part
+show_part:
+        push    ebx
+        push    esi
+        push    edi
+        push    es
+        push    fs
+        mov     ax, [esp+20]
+        mov     fs, ax
+        mov     ax, 0xa000
+        mov     es, ax
+        mov     esi, [esp+24]
+        mov     edi, [esp+28]
+        mov     ecx, [esp+32]
+        xor     ebx, ebx
+1:      mov     bl, fs:[si]
+        inc     si
+        mov     eax, [ebx*4+four_table]
+        stosd
+        dec     cx
+        jnz     1b
+        pop     fs
+        pop     es
+        pop     edi
+        pop     esi
+        pop     ebx
+        .byte   0x66, 0xc3
+
         .bss
         .balign 4
         .globl regs, old_08, old_09, ticks, dos_clock, game_isr, ready, in_tick, under, four_table, save_ds, save_esp, game_00, overflows

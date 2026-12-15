@@ -19,11 +19,14 @@ static void set_src(u32 a){set_fs(a>>4);src_low=a&15;}
 static void set_dst(u32 a){set_gs(a>>4);dst_low=a&15;}
 void*memset(void*d,int c,u32 n){u8*p=d;while(n--){*p++=c;ASM("");}return d;}
 void*memcpy(void*d,const void*s,u32 n){u8*p=d;const u8*q=s;while(n--){*p++=*q++;ASM("");}return d;}
+#ifndef SHAKE_TEST
+#define SHAKE_TEST regs.ax /* a fixed place instead, for tests */
+#endif
 #include "gfx.h"
 #include "sound.h"
 
 extern Regs regs;extern u32 old_08,old_09,game_isr;extern volatile u32 ticks;extern volatile u16 ready;extern u16 under;extern volatile u8 in_tick;extern u32 four_table[256];
-void enter_game(u32 seg,u32 stack);void show_four(u32 seg);void int_ef(void);void int_ee(void);void int_10(void);void int_08(void);void int_09(void);void int_f1(void);void int_00(void);extern u32 game_00,overflows;
+void enter_game(u32 seg,u32 stack);void show_four(u32 seg);void show_part(u32 seg,u32 from,u32 to,u32 bytes);void int_ef(void);void int_ee(void);void int_10(void);void int_08(void);void int_09(void);void int_f1(void);void int_00(void);extern u32 game_00,overflows;
 static inline void outb(u16 p,u8 v){ASM("outb %0,%1"::"a"(v),"Nd"(p));}
 static inline u8 inb(u16 p){u8 v;ASM("inb %1,%0":"=a"(v):"Nd"(p));return v;}
 static u16 here(void){u16 s;ASM("movw %%cs,%0":"=r"(s));return s;}
@@ -44,13 +47,26 @@ static void video(u16 ax){ASM("int $0x10":"+a"(ax)::"cc","memory");}
 static void set_palette(void){G.pal_dirty=0;outb(0x3C8,0);
   for(int i=0;i<16;i++){u16 w=G.pal[i];for(int k=0;k<3;k++,w>>=3){u8 c=w&7;outb(0x3C9,c<<3|c);}}
   inb(0x3DA);outb(0x3C0,0x31);outb(0x3C0,G.border);}
+/* ---- the picture's place on the screen ----
+ * INT EE/03: low half of AL across, 0-15, high half down.  A step is 3.7 pixels or 2.7 lines, and the game rests at 8B.  A Mindset has room for
+ * this around the picture.  VGA has none, so what moves off the edge is lost and the gap gets the border colour.  Moves of 4
+ * pixels are close enough, and quick.  A new place counts from the next picture, so shaking costs no extra copying. */
+static u8 place=0x8B,placed=0x8B; static u16 shakes;
+static void show_page(void){u32 seg=page_seg[G.active];placed=place;
+  if(placed==0x8B||placed==0x8A){show_four(seg);return;} /* 8A: where the tunnels rest, one step left; not worth losing an edge for */
+  int cols=(((placed&15)-11)*59+32)>>6,rows=(((placed>>4)-8)*171+32)>>6,from=cols<0?-cols:0,to=cols>0?cols:0,n=80-from-to;
+  u32 edge=G.border*0x01010101u;shakes++;
+  for(int y=0;y<200;y++){int r=y-rows,in=r>=0&&r<200;u32 at=y*320;
+    if(in)show_part(seg,r*80+from,at+to*4,n);
+    set_gs(0xA000);for(int c=0;c<80;c++){if(in&&c==to)c+=n;if(c<80)*(GS u32*)(at+c*4)=edge;}}}
 #include "extras.h"
 static void write_state(void){ /* picture as shown by VGA, palette, then some of the game's numbers */
   u16 h;static u8 b[64];if(dos(0x3C00,0,0,(u16)(u32)"STATE.BIN",here(),&h))return;
   dos(0x4000,h,64000,0,0xA000,0);outb(0x3C7,0);for(int i=0;i<48;i++)b[i]=inb(0x3C9);
   set_fs(data_seg);static const u16 A[]={0x54fe,0x551e,0x556a,0x54d0};for(int i=0;i<4;i++){u16 v=*(FS u16*)(u32)A[i];b[48+2*i]=v;b[49+2*i]=v>>8;}
   *(u32*)(b+56)=ticks;*(u32*)(b+60)=shown;dos(0x4000,h,64,(u16)(u32)b,here(),0);
-  u16 more[4+HOOKS];more[3+HOOKS]=overflows;more[2+HOOKS]=ticks-last_flip;more[0]=*(FS u16*)0x5502;more[1]=cheats;for(int i=0;i<HOOKS;i++)more[2+i]=hook_hits[i];dos(0x4000,h,sizeof more,(u16)(u32)more,here(),0);dos(0x3E00,h,0,0,here(),0);}
+  u16 more[4+HOOKS];more[3+HOOKS]=overflows;more[2+HOOKS]=ticks-last_flip;more[0]=*(FS u16*)0x5502;more[1]=cheats;for(int i=0;i<HOOKS;i++)more[2+i]=hook_hits[i];dos(0x4000,h,sizeof more,(u16)(u32)more,here(),0);
+  u16 at[3]={placed,shakes,G.border};dos(0x4000,h,6,(u16)(u32)at,here(),0);dos(0x4000,h,16000,0,page_seg[G.active],0);dos(0x3E00,h,0,0,here(),0);}
 static void leave(void){ready=0;card_stop();ASM("cli");outb(0x43,0x36);outb(0x40,0);outb(0x40,0);
   vector(8,old_08);vector(9,old_09);vector(0x10,old_10);vector(0xEF,old_ef);vector(0xEE,old_ee);vector(HOOK_INT,old_f1);vector(0,old_00);ASM("sti");
   if(stop_at)write_state();video(3);dos(0x4C00,0,0,0,here(),0);}
@@ -59,6 +75,7 @@ static void leave(void){ready=0;card_stop();ASM("cli");outb(0x43,0x36);outb(0x40
 void on_graphics(void){gfx_call(&regs);if(G.isr_s){game_isr=(u32)G.isr_s<<16|G.isr_o;ready=1;}}
 void on_text(void){text_call(&regs);}
 void on_system(void){if(regs.ax>>8==0x1F){regs.ax=0x3F00|(joy&stick);regs.bx=regs.cx=regs.dx=regs.si=0;}
+  else if(regs.ax>>8==3)place=SHAKE_TEST;
   else if(regs.ax>>8==0x24)snd_set_mode(regs.bx&255);
   else if(regs.ax>>8==0x25){u8 g[26];set_src(((u32)regs.es<<4)+regs.si);for(int i=0;i<26;i++)g[i]=SRC(i);snd_write(regs.bx,g);}}
 #ifdef KEY_TEST /* pairs of tick, scan code: typed through the keyboard controller, for automatic tests */
@@ -75,12 +92,12 @@ void before_tick(void){set_fs(0);u32 v=*(FS u32*)0;if(v>>16==game){game_00=v;*(F
 static void hold_still(void){snd_hush=1;if(card==ADLIB)for(int k=0;k<3;k++)fm(0x43+k,63);
   tell("PAUSED - PRESS ANY KEY","");draw_note();u32 last=ticks;ASM("sti");
   while(paused&&!quit&&!(stop_at&&ticks>=stop_at)){ASM("hlt":::"memory");if(ticks==last)continue;last=ticks;ASM("cli");type();u32 p=pressed;stick_poll();if(pressed!=p)paused=0;ASM("sti");}
-  ASM("cli");paused=0;snd_hush=0;note_until=ticks;if(!stop_at||ticks<stop_at)show_four(page_seg[G.active]);set_fs(data_seg);}
+  ASM("cli");paused=0;snd_hush=0;note_until=ticks;if(!stop_at||ticks<stop_at)show_page();set_fs(data_seg);}
 void after_tick(void){set_fs(data_seg);if(hold)SYNC=hold-1;
-  if(G.flip){G.flip=0;G.active^=1;last_flip=ticks;shown++;ASM("sti");show_four(page_seg[G.active]);ASM("cli");note_new=1;}
+  if(G.flip){G.flip=0;G.active^=1;last_flip=ticks;shown++;ASM("sti");show_page();ASM("cli");note_new=1;}
   /* The victory screen draws straight into the page being shown, without a flip: keep showing it. */
-  else if(ticks-last_flip>=30&&!(ticks&3)){ASM("sti");show_four(page_seg[G.active]);ASM("cli");note_new=1;}
-  if(note[0]&&(s32)(note_until-ticks)<=0){note[0]=0;show_four(page_seg[G.active]);}
+  else if(ticks-last_flip>=30&&!(ticks&3)){ASM("sti");show_page();ASM("cli");note_new=1;}
+  if(note[0]&&(s32)(note_until-ticks)<=0){note[0]=0;show_page();}
   if(note_new){note_new=0;if(note[0])draw_note();}
   if(G.pal_dirty)set_palette();
   type();stick_poll();cheat_tick();if(card==ADLIB)fm_tick();
