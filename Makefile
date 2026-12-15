@@ -1,4 +1,4 @@
-.PHONY: all verify sources assets
+.PHONY: all verify sources assets player app
 
 all: verify
 
@@ -14,6 +14,14 @@ sources: | build
 assets: | build
 	python3 tools/assets.py
 	python3 tools/screens.py
+
+# the playable version (needs SDL3 and pkg-config)
+player: | build
+	$(CC) -O2 -Wall -Wno-unused-function -o build/player port/player.c `pkg-config --cflags --libs sdl3` -lm
+
+# build/Vyper Player.app, with SDL3 inside it.  It contains no game data.
+app: player
+	sh port/macos/bundle.sh
 
 build:
 	mkdir -p build

@@ -19,6 +19,33 @@ this folder, then:
     make            # assembles it and compares with your disk
     make assets     # writes assets/
 
+## Playing it
+
+`port/player.c` runs the game from your own disk image in a window. It needs no Mindset ROMs, and it contains no
+game code or data.
+
+    make app        # macOS: writes "build/Vyper Player.app" (needs SDL3: brew install sdl3 pkgconf)
+    make player     # just the program: build/player vyper.img
+
+The first time, drop `vyper.img` on the window or press Return to choose it. The player remembers where it is.
+
+| Action | Keyboard | Gamepad |
+|---|---|---|
+| Steer; up dives, down climbs | arrows or WASD | stick or D-pad |
+| Fire | Z or Ctrl | A |
+| Throttle: hold, then up is faster, down slower | X or Shift | B, right shoulder or right trigger |
+| Switch laser / missile | Space | X |
+| Scanner: from above / from the side | Return | Y |
+| Crosshair on / off | P | left shoulder |
+| Restart | Escape | Back |
+| Pause (also when the window loses focus) | Tab | Start |
+| Mute, TV / monitor colours, speed | M, C, - and = | |
+| Full screen, open another disk | Cmd-F, Cmd-O | |
+
+Speed is set to match two facts measured on real machines (in Mindset_Rust's `docs/ACCURACY.md`): the title music's beat, and about
+10 pictures a second in flight. It is an estimate in between. Sound is a model of the sound processor, not an exact
+emulation, and the text font is a plain one drawn for this project. Hits make the whole screen flash, as in the original.
+
 ## Where things are
 
 | Path | What |
@@ -30,6 +57,7 @@ this folder, then:
 | `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
 | `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
 | `assets/screens` | pictures made by running the disk in `tools/vyrun.c` |
+| `port/` | the playable version |
 | `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
 
     make            # assemble, rebuild the disk, compare
