@@ -21,7 +21,7 @@ static void moved(u16*x,u16*y,u8*b){}
 #endif
 /* an axis is the time its bit stays up after a write; counted in loop turns, so only ratios matter */
 static int stick_read(u16 most,u16*x,u16*y,u8*buttons){u16 n=0,a=0,b=0;outb(0x201,0);u8 v;
-  do{v=inb(0x201);n++;if(v&1)a=n;if(v&2)b=n;}while((v&3)&&n<most);*x=a;*y=b;*buttons=~v>>4;return !(v&3);}
+  do{v=inb(0x201);n++;if(v&1)a=n;if(v&2)b=n;}while((v&3)&&n<most);*x=a;*y=b;*buttons=~v>>4&15;return !(v&3);}
 static void stick_start(void){u16 x,y;u8 b;u32 sx=0,sy=0;for(int i=0;i<4;i++){ASM("cli");int ok=stick_read(20000,&x,&y,&b);ASM("sti");if(!ok||x<4||y<4)return;sx+=x;sy+=y;io_wait(2000);}
   mid_x=sx/4;mid_y=sy/4;stick_on=1;}
 static void bios_key(u16 code){u16 a=0x0500;ASM("int $0x16":"+a"(a):"c"(code):"cc","memory");}

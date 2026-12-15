@@ -62,7 +62,7 @@ The first time, drop `vyper.img` on the window or press Return to choose it. The
 
 ### DOS prototype
 
-`make dos` writes `build/dos/VYPER.COM`, for a DOS PC with a 386 or better, VGA and about 250 KB of free memory. Put it in a folder with your
+Download `VyperDOS.zip` from [Releases](https://github.com/thePublicer/Mindset_Vyper/releases), or build it: `make dos` writes `build/dos/VYPER.COM`, for a DOS PC with a 386 or better, VGA and about 250 KB of free memory. Put it in a folder with your
 `VYPER.IMG` and run `VYPER`. Here the game's own code runs directly on the PC's processor; `port/dos/` only loads it, moves it to free
 memory and stands in for the Mindset's graphics and input calls. It is limited to about 10 pictures a second, like the original.
 `port/dos/check.c` compares every drawing call with the desktop player.
