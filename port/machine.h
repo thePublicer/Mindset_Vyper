@@ -17,21 +17,25 @@ static void sound_event(int m,u16 mask,const u8*g){render();if(m)csp_mode(m);els
  * They watch for a few places in the game's code and step past them, so the disk and the game in memory are unchanged.
  * Addresses are offsets in the game segment; names are the ones in tools/symbols.py. */
 enum{CHEAT_FUEL=1,CHEAT_SHIELD=2,CHEAT_TARGETS=4};
-static int cheats,want_gate,want_sector=-1,skip_tunnel;
+static int cheats,want_gate,want_sector=-1,skip_tunnel,meddled;
 #define GAME 0x110
 #define DATA 0xa28
+/* In normal play no enemy is left when a sector ends.  After a cheat one may be, and a shot still in the air would make
+ * the game look for ever for a wall ahead of it in the next city.  So remove the shots. */
+static void clear_shots(void){for(int i=0;i<8;i++)w16(DATA,0xd89a+2*i,0);}
 static void cheat_step(void){
   switch(IP){
   case 0x000A: /* main_loop */
     if(r16(DATA,0x54d0))return; /* only in normal flight */
-    if(want_gate){want_gate=0;w16(DATA,0x5502,0xffff);}
+    if(want_gate){want_gate=0;meddled=1;w16(DATA,0x5502,0xffff);}
     if(want_sector>=0){int s=want_sector;want_sector=-1;
       if(s==0)w16(DATA,0x54c0,1); /* restart_request */
-      else{w16(DATA,0x556a,s-1);w16(DATA,0x5504,0);w16(DATA,0x5556,0);skip_tunnel=1;IP=0x2608;}}
+      else{w16(DATA,0x556a,s-1);w16(DATA,0x5504,0);w16(DATA,0x5556,0);skip_tunnel=1;clear_shots();IP=0x2608;}}
     return;
-  case 0x7503:if(skip_tunnel){skip_tunnel=0;IP=0x8c1f;}return; /* tunnel: go straight to its end, as a new game does */
+  case 0x8c1f:if(meddled){meddled=0;clear_shots();}return; /* rewind_world, at the end of every tunnel */
+  case 0x7503:if(skip_tunnel){skip_tunnel=0;clear_shots();IP=0x8c1f;}return; /* tunnel: go straight to its end, as a new game does */
   case 0x7528: /* tunnel_loop */
-    if(want_sector>0&&!r16(DATA,0x54d0)){w16(DATA,0x556a,want_sector-1);want_sector=-1;IP=0x8c1f;}return;
+    if(want_sector>0&&!r16(DATA,0x54d0)){w16(DATA,0x556a,want_sector-1);want_sector=-1;clear_shots();IP=0x8c1f;}return;
   case 0x47c4:if(cheats&CHEAT_SHIELD)IP=0x4829;return; /* an enemy shot has reached you */
   case 0x66f:if(cheats&CHEAT_SHIELD)IP=0x0660;return;  /* crash_into_wall */
   case 0x781c:if(cheats&CHEAT_SHIELD)IP=0x7834;return; /* tunnel_scrape */
@@ -47,7 +51,7 @@ static u16 sIP,sCS,sSP; static uint64_t next_field; static long fields,flips;
 static void boot(const u8*disk){memset(M,0,sizeof M);memset(R,0,sizeof R);memset(S,0,sizeof S);memset(pal,0,sizeof pal);
   img=(u8*)disk;imglen=DISK_SIZE;memcpy(M+0x7C00,img,512);S[CS]=0x7c0;IP=0;R[SP]=0x500;IF_=1;DF=0;
   mode=1;active=flip_pending=in_isr=nk=gfx_on=border=0;isr_o=isr_s=0;joy=0x3f;scrpos=0x8b;block_keys=1;outdir=".";
-  want_gate=skip_tunnel=0;want_sector=-1;clk=aclk=gcp_done=0;next_field=FIELD;fields=flips=0;csp_init();on_sound=sound_event;}
+  want_gate=skip_tunnel=meddled=0;want_sector=-1;clk=aclk=gcp_done=0;next_field=FIELD;fields=flips=0;csp_init();on_sound=sound_event;}
 /* Run to the end of the current field, then start the game's display interrupt (line 199). */
 static void run_field(void){
   while(clk<next_field){
