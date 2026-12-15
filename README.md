@@ -1,0 +1,112 @@
+# Vyper (Synapse Software, 1984) for the Mindset: taken apart
+
+Title-screen credits: Daniel Browning and Kelly Jones. `vyper.img` and `vyper.bin` are the same file.
+
+Run on the original disk, these tools write `src/`, a complete assembly source for everything on the disk. `make` assembles it and rebuilds the
+disk image, and the result is **byte-identical** to `vyper.img`.
+
+The original was hand-written assembly, not compiled C or Pascal, so there is no higher-level source to
+recover. The instructions are exact. Every label, variable name and comment is mine, worked out from what
+the code does; the authors' own names are not on the disk.
+
+## Getting started
+
+The disk image and what is extracted from it (`src/` apart from `masm.inc`, and `assets/`) are not in this
+repository. Put your own `vyper.img` (166,400 bytes, SHA-1 `c58e2b5dc808800ead1288b9278c371a0d5b1c96`) in
+this folder, then:
+
+    make sources    # writes src/
+    make            # assembles it and compares with your disk
+    make assets     # writes assets/
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `src/boot.s` | boot sector |
+| `src/title.s` | title picture, credits, theme music, loads the next stage |
+| `src/loader.s` | game loader and copy protection |
+| `src/game.s`, `src/game_data.inc` | the game: about 12,250 instructions, and its data |
+| `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
+| `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
+| `assets/screens` | pictures made by running the disk in `tools/vyrun.c` |
+| `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
+
+    make            # assemble, rebuild the disk, compare
+    make assets     # extract the assets again
+    make sources    # regenerate src/ from the image (overwrites edits in src/)
+
+Needs only Python 3 and clang. To change names or comments, edit `tools/symbols.py` and run `make sources`.
+To change the game, edit `src/`: the modified disk is written to `build/vyper_rebuilt.img`
+(`make` then reports the differences and exits with an error, which is expected).
+
+## Disk and start-up
+
+325 sectors of 512 bytes, no DOS. Track 0 holds sectors 1-9 plus an extra **sector 12**.
+
+1. **Boot** (track 0 sector 1) loads the title stage from sectors 2-8.
+2. **Title** unpacks a run-length coded 320x200, 16-colour picture (tracks 1-7) and plays the theme until a key is pressed.
+3. **Loader** (track 7 sectors 3-5) reads the game (tracks 8-34, 124,416 bytes) to 0110:0000.
+4. **Copy protection**: it then reads the odd sector 12 as a key and XORs 5,120 bytes of game code with it.
+   An ordinary copy would miss that sector and the game would crash. The sources hold the decrypted code.
+
+## How the game works
+
+| Part | Labels in `src/game.s` |
+|---|---|
+| Frame loop | `main_loop`, `frame_begin`, `wait_flip` |
+| Controls and flight | `flight_controls`, `throttle`, `steer_ramp` |
+| City | `move_walls`, `project_walls`, `build_sector` |
+| Drawing | `draw_scene`, `draw_scope`, `update_gauges` |
+| Enemies, shots, hits | `update_objects`, `spawn_enemies`, `fly_enemies`, `weapon_hits` |
+| Tunnel between sectors | `tunnel`, with its own frame loop |
+| Display interrupt and sound | `display_isr`, `sound_tick` |
+
+- **The ship never moves; the world does.** The city is 198 boxes whose depth wraps at 1000, so it repeats for ever.
+- **Perspective** is `x = 160 + x/z`, `y = 90 - y/z`, done by multiplying with a table of reciprocals.
+  Boxes are drawn far to near as plain rectangles by the Mindset's blitter.
+- **Enemies** are not scaled: each is drawn in 17 sizes and the code picks one from the distance.
+- **Two pages** of 320x200 in 4 colours. The display interrupt swaps them, paints sky and ground, and runs the sound engine every sixth time.
+- **Sectors**: nine (0-8). Destroy all 16 targets to open the gate, fly through the tunnel to the next one. After the last, the ending text appears.
+- **Fuel** is also your health and starts at 2400:
+
+| Event | Fuel |
+|---|---|
+| Flying | -1 every third frame |
+| Hitting a wall | -210 |
+| Scraping the tunnel | -120 |
+| Enemy shot | -280, less in later sectors |
+| Laser | -1 per frame |
+| Target destroyed | +420 |
+| Enemy destroyed | +50 |
+
+Controls: joystick port A steers, button 1 fires, holding button 2 makes up/down the throttle. Space switches
+laser/missile, P the crosshair, Return the scanner view, Esc restarts. A key with scan code 86h pauses and 85h resumes.
+
+## Assets
+
+- **Enemy sprites** are stored with every byte pair swapped and put right at start-up, so a plain graphics viewer shows them garbled.
+- **Missile, fuel gauge and laser images** are blank on the disk. The game draws them at start-up, so they are not in `assets/`.
+- **Colours**: each colour has one value for an RGB monitor and one for a TV. `assets/` uses the TV values, plus a monitor version of the title.
+- **Music**: 12 patterns of 3 voices, written out as notes in `assets/audio/theme_score.txt`.
+- **Sound effects**: 23, as short programs for the sound chip. The WAV names describe what triggers each one.
+- **Leftovers**: the boot sector contains the unused text `SHIT!$VYPER RULES!$`. Track 35 holds a rectangle table that nothing loads (`src/unused_track35.bin`).
+
+## What is and is not checked
+
+- Checked: the rebuild is byte-identical. The disk was run in `tools/vyrun.c`, a small 80186 interpreter with
+  stand-ins for the BIOS, through title, demo, play, all nine sector layouts, gate, tunnel and the ending.
+- Those runs changed memory to jump to sectors, so later sectors were seen with sector 0's difficulty, and nobody has played it through.
+- `vyrun` does not draw BIOS text and its speed is approximate.
+- The WAVs are synthesised from the sound chip's documentation, not recorded. Music pitch and tempo follow the
+  hardware measurements in Mindset_Rust; tone, noise and note attack are approximate. No WAV was compared with a real machine.
+
+## References
+
+`thePublicer/mindset_computer_doc` and `thePublicer/Mindset_Rust`. One difference found: the documentation gives SET CLIP
+(`INT EFh`, AH=14h) the registers BX/CX/DX/SI, but Vyper passes x in SI..DI and y in CX..DX.
+
+## Licence
+
+The tools and documentation here are under the GNU GPL version 2 (`LICENSE`). Vyper itself, including its code,
+graphics, music and text, is copyright 1984 Synapse Software Corp. or its successors; that licence does not cover it.

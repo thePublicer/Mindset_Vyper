@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+/build/
+# Game content: made from your own vyper.img with "make sources assets"
+*.img
+/vyper.bin
+/src/*
+!/src/masm.inc
+/assets/
