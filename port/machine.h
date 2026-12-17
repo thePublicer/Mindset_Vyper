@@ -6,7 +6,14 @@
 #define CPU_HZ 6000000
 #define FIELD (CPU_HZ/60)           /* clocks per display field */
 #define DISK_SIZE 166400
-#define DISK_CRC 0x8c2a1dd0u
+/* The sector editor (port/editor) changes only the tables that describe the nine sectors.  Those bytes are left out when a
+ * disk is checked, so the player takes the known disk with any sectors, and nothing else. */
+static int sector_byte(int i){i-=73*512; /* the game's first byte */
+  if(i>=0x3e62&&i<0x3f72){int k=(i-0x3e62)%34;return k<20&&k%6<2;} /* how each sector's targets move */
+  i-=0x9180;return (i>=0x0a94&&i<0x0aa6)||(i>=0x17cc&&i<0x185c)||(i>=0x1898&&i<0x18f2)||(i>=0x5d71&&i<0x6381);} /* flash time, box colours, palettes, positions and shapes */
+#define DISK_CRC 0x0b11d878u /* with those bytes as 0 */
+static int disk_known(const uint8_t*d,size_t n){uint32_t c=~0u;if(n!=DISK_SIZE)return 0;
+  for(int i=0;i<DISK_SIZE;i++){c^=sector_byte(i)?0:d[i];for(int k=0;k<8;k++)c=c>>1^(0xEDB88320u&-(c&1));}return ~c==DISK_CRC;}
 
 /* ---- sound: samples are made up to the moment of each register write ---- */
 static float abuf[RATE]; static int an; static uint64_t aclk;
@@ -63,6 +70,15 @@ static void run_field(void){
   if(isr_s&&!in_isr){for(int g=0;g<100000&&!IF_;g++)step();
     sIP=IP;sCS=S[CS];sSP=R[SP];push(0xF000);push(0xFFF0);IP=isr_o;S[CS]=isr_s;in_isr=1;}}
 static int in_game(void){return isr_s==GAME;}
+
+/* For the sector editor: start the disk and run, unseen, until you are flying over sector s (0-8).  0 if it does not get there. */
+static int fly_to(const u8*disk,int s){boot(disk);int c=cheats,asked=0;cheats=0;
+  while(fields<9000){int flying=in_game()&&!r16(DATA,0x54d0)&&r16(DATA,0x1b50+112); /* targets are built */
+    if(flying&&sector_now()==s&&want_sector<0){cheats=c;an=0;return 1;}
+    if(flying&&!asked){asked=1;go_to_sector(s);}
+    if(!flying&&fields%30==0&&nk<3)keys[nk++]=0x3920;
+    run_field();an=0;}
+  cheats=c;return 0;}
 
 /* ---- picture ---- */
 static int monitor_colours;

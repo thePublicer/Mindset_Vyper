@@ -27,7 +27,7 @@ static int test(int n,char**v){size_t len;u8*d=SDL_LoadFile(v[2],&len);if(!d||le
 static u8 disk[DISK_SIZE]; static int have_disk; static char prefs[1024],why[256];
 static bool load(const char*path){size_t len;u8*d=SDL_LoadFile(path,&len);
   if(!d){SDL_snprintf(why,sizeof why,"That file could not be opened.");return false;}
-  bool ok=len==DISK_SIZE&&SDL_crc32(0,d,len)==DISK_CRC;
+  bool ok=disk_known(d,len);
   if(ok){memcpy(disk,d,len);have_disk=1;char*cwd=path[0]=='/'||path[0]=='\\'||strchr(path,':')?0:SDL_GetCurrentDirectory();char full[2048];SDL_snprintf(full,sizeof full,"%s%s",cwd?cwd:"",path);SDL_free(cwd);SDL_SaveFile(prefs,full,strlen(full));}
   else SDL_snprintf(why,sizeof why,"That is not the Vyper disk this player knows.\nIt needs the 166,400-byte vyper.img.");
   SDL_free(d);return ok;}

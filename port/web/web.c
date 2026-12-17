@@ -8,8 +8,9 @@ void*memset(void*d,int c,size_t n){u8*a=d;while(n--){*a++=c;__asm__("");}return 
 static u8 disk[DISK_SIZE];
 u8*API(disk_buffer)(void){return disk;}
 int API(disk_size)(void){return DISK_SIZE;}
-int API(disk_ok)(void){u32 c=~0u;for(int i=0;i<DISK_SIZE;i++){c^=disk[i];for(int k=0;k<8;k++)c=c>>1^(0xEDB88320u&-(c&1));}return ~c==DISK_CRC;}
+int API(disk_ok)(void){return disk_known(disk,DISK_SIZE);}
 void API(start)(void){boot(disk);}
+int API(fly)(int s){return fly_to(disk,s);}
 void API(field)(void){run_field();}
 u32*API(draw)(void){picture();for(int i=0;i<64000;i++){u32 c=pix[i];pix[i]=(c&0xFF00FF00u)|(c>>16&255)|(c&255)<<16;}return pix;} /* to RGBA bytes */
 u32 API(border_colour)(void){return colour(pal[border])&0xFFFFFF;}

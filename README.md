@@ -76,6 +76,19 @@ Speed is set to match two facts measured on real machines (in Mindset_Rust's `do
 10 pictures a second in flight. It is an estimate in between. Sound is a model of the sound processor, not an exact
 emulation, and the text font is a plain one drawn for this project. Hits make the whole screen flash, as in the original.
 
+## Sector editor
+
+`make web` also writes `build/editor.html`. Open it in a browser and give it your `vyper.img`. For each of the nine sectors you can move the
+16 targets, redesign them (eight boxes, one of which moves), and change the colours and how long a target flashes. **Fly this sector**
+starts the game there at once.
+
+- **Save edited disk** writes a new disk image; your own is not touched. The players built from this source run it, and so does the DOS
+  one. Desktop players up to 1.1 beta 3 refuse it. It has not been tried on a real Mindset.
+- **Save level file** writes only your changes, so you can share it. Others open it in the editor with their own disk.
+
+There are always 16 targets, and no two can be at the same distance, because the game draws them in a fixed order. Scenery, enemies and
+tunnels cannot be edited; the game makes up the tunnels' bends each time.
+
 ## Where things are
 
 | Path | What |
@@ -87,7 +100,7 @@ emulation, and the text font is a plain one drawn for this project. Hits make th
 | `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
 | `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
 | `assets/screens` | pictures made by running the disk in `tools/vyrun.c` |
-| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page |
+| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor |
 | `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
 
     make            # assemble, rebuild the disk, compare
