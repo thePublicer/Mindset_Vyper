@@ -57,7 +57,7 @@ The first time, drop `vyper.img` on the window or press Return to choose it. The
 | Crosshair on / off | P | left shoulder |
 | Restart | Escape | Back |
 | Pause (also when the window loses focus) | Tab | Start |
-| Mute, TV / monitor colours, speed | M, C, - and = | |
+| Mute, picture (TV, composite TV, monitor), speed | M, C, - and = | |
 | Full screen, open another disk | F or F11, O (browser: F, and a button) | |
 
 Cheats are off until you turn them on:
@@ -79,15 +79,22 @@ emulation, and the text font is a plain one drawn for this project. Hits make th
 ## Sector editor
 
 `make web` also writes `build/editor.html`. Open it in a browser and give it your `vyper.img`. For each of the nine sectors you can move the
-16 targets, redesign them (eight boxes, one of which moves), and change the colours and how long a target flashes. **Fly this sector**
-starts the game there at once.
+16 targets, redesign them (eight boxes, one of which moves), and change the colours and how long a target flashes. You can also set what
+the enemies do (shots, formations, heights, range) and the points and fuel they bring. The scenery is 42 boxes that all nine sectors share.
+**Fly this sector** starts the game there at once.
 
 - **Save edited disk** writes a new disk image; your own is not touched. The players built from this source run it, and so does the DOS
   one. Desktop players up to 1.1 beta 3 refuse it. It has not been tried on a real Mindset.
 - **Save level file** writes only your changes, so you can share it. Others open it in the editor with their own disk.
 
-There are always 16 targets, and no two can be at the same distance, because the game draws them in a fixed order. Scenery, enemies and
-tunnels cannot be edited; the game makes up the tunnels' bends each time.
+There are always 16 targets, and no two can be at the same distance, because the game draws them in a fixed order. The gates, the
+enemies' number and speed, and the tunnels cannot be edited; the game makes up the tunnels' bends each time.
+
+## Composite picture
+
+The game draws many walls in stripes one dot wide, and asks the machine for a steady colour signal when it is on a TV. Through the composite plug, a
+TV takes such stripes for colour, so they become one solid colour that is not in the palette. The players show this as *composite TV*, with the
+sums of [Mindset_Rust](https://github.com/thePublicer/Mindset_Rust)'s `composite.rs`. It is a model of a plain NTSC TV; hues on a real set may differ.
 
 ## Where things are
 

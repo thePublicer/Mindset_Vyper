@@ -54,7 +54,7 @@ int main(int n,char**v){
   SDL_Window*win;SDL_Renderer*ren;
   if(!SDL_CreateWindowAndRenderer("Vyper",1024,768,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY,&win,&ren)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
   SDL_SetRenderVSync(ren,1);
-  SDL_Texture*tex=SDL_CreateTexture(ren,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,320,200);SDL_SetTextureScaleMode(tex,SDL_SCALEMODE_NEAREST);
+  SDL_Texture*tex=SDL_CreateTexture(ren,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,640,200);SDL_SetTextureScaleMode(tex,SDL_SCALEMODE_NEAREST);
   SDL_AudioSpec as={SDL_AUDIO_F32,1,RATE};SDL_AudioStream*au=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&as,0,0);if(au)SDL_ResumeAudioStreamDevice(au);
   char*pp=SDL_GetPrefPath("thePublicer","VyperPlayer");SDL_snprintf(prefs,sizeof prefs,"%sdisk.txt",pp?pp:"");SDL_free(pp);
   if(self){size_t l;u8*d=SDL_LoadFile(v[1],&l);if(!d||l!=DISK_SIZE)return 1;memcpy(disk,d,l);have_disk=1;SDL_free(d);}
@@ -87,7 +87,7 @@ int main(int n,char**v){
         if(sc==SDL_SCANCODE_TAB){paused=!paused;break;}
         if(paused){paused=false;break;}
         if(sc==SDL_SCANCODE_M){mute=!mute;break;}
-        if(sc==SDL_SCANCODE_C){monitor_colours^=1;break;}
+        if(sc==SDL_SCANCODE_C){static const char*N[]={"TV colours","TV, composite: stripes blend","Monitor colours"};look=(look+1)%LOOKS;say("%s",N[look]);break;}
         if(sc==SDL_SCANCODE_MINUS){speed=SDL_max(.5,speed-.05);break;}
         if(sc==SDL_SCANCODE_EQUALS){speed=SDL_min(2,speed+.05);break;}
         if(sc==SDL_SCANCODE_F||sc==SDL_SCANCODE_F11){SDL_SetWindowFullscreen(win,!(SDL_GetWindowFlags(win)&SDL_WINDOW_FULLSCREEN));break;}
@@ -115,7 +115,7 @@ int main(int n,char**v){
       if(speed<.99||speed>1.01)SDL_snprintf(t+strlen(t),sizeof t-strlen(t)," - speed %d%%",(int)(speed*100+.5));SDL_SetWindowTitle(win,t);}
     u32 bc=have_disk?colour(pal[border]):0xFF101020;SDL_SetRenderDrawColor(ren,bc>>16,bc>>8,bc,255);SDL_RenderClear(ren);
     int W,H;SDL_GetRenderOutputSize(ren,&W,&H);
-    if(have_disk){picture();SDL_UpdateTexture(tex,0,pix,320*4);
+    if(have_disk){picture();SDL_UpdateTexture(tex,0,pix,640*4);
       /* INT EEh/03h: a step is 7.4 of the Mindset's 640 dots across and 5.33 of its 400 lines down; 8Bh is the middle */
       float h=SDL_min(H/1.06f,W/1.06f*3/4),w=h*4/3;SDL_FRect r={(W-w)/2+((scrpos&15)-11)*w*37/3200,(H-h)/2+((scrpos>>4)-8)*h/75,w,h};SDL_RenderTexture(ren,tex,0,&r);
       if(paused){SDL_SetRenderDrawBlendMode(ren,SDL_BLENDMODE_BLEND);SDL_SetRenderDrawColor(ren,0,0,0,120);SDL_RenderFillRect(ren,0);}
