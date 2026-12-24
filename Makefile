@@ -23,7 +23,7 @@ player: | build
 app: player
 	sh port/macos/bundle.sh
 
-# build/vyper.html, the browser version in one file.  It contains no game data.
+# build/vyper.html, the browser version, and build/editor.html, the sector editor.  They contain no game data.
 web: | build
 	sh port/web/build.sh
 

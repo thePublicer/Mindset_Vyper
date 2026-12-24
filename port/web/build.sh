@@ -1,5 +1,6 @@
 #!/bin/sh
-# Makes build/vyper.html: the whole browser player in one file, with no game data.  Run by "make web".
+# Makes build/vyper.html, the whole browser player in one file, and build/editor.html, the sector editor.  No game data is in them.
+# Run by "make web".
 # Needs a clang that can write WebAssembly, and its linker: wasm-ld (from LLVM) or rust-lld (comes with Rust).
 set -e
 cd "$(dirname "$0")/../.."
@@ -14,7 +15,8 @@ $LD --no-entry --strip-all -z stack-size=65536 build/web.o -o build/web.wasm
 python3 - <<'P'
 import base64
 w = base64.b64encode(open("build/web.wasm", "rb").read()).decode()
-s = open("port/web/page.html", encoding="utf-8").read().replace("@WASM@", w)
-open("build/vyper.html", "w", encoding="utf-8").write(s)
-print("made build/vyper.html (%d KB)" % (len(s) // 1024))
+for page, out in (("port/web/page.html", "build/vyper.html"), ("port/editor/page.html", "build/editor.html")):
+    s = open(page, encoding="utf-8").read().replace("@WASM@", w)
+    open(out, "w", encoding="utf-8").write(s)
+    print("made %s (%d KB)" % (out, len(s) // 1024))
 P

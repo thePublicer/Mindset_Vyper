@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vyper Sector Editor</title>
+<style>
+:root{--bg:#14121f;--panel:#1f1c30;--line:#3a3555;--text:#ece9f7;--soft:#a9a3c4;--on:#ffb35c;--bad:#ff9d9d;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1320px;margin:0 auto;padding:12px 16px 40px}
+h1{font-size:20px;margin:0 12px 0 0}
+h2{font-size:15px;margin:0 0 8px}
+p{margin:6px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.soft{color:var(--soft);font-size:13px}
+button,select,input,.file{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 11px;min-height:36px}
+button,.file{cursor:pointer}
+button:hover:not(:disabled),.file:hover{border-color:var(--soft)}
+button:disabled{opacity:.45;cursor:default}
+:is(button,select,input,canvas):focus-visible,.file:focus-within{outline:2px solid var(--on);outline-offset:2px}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#201400}
+.main{background:var(--on);border-color:var(--on);color:#201400;font-weight:600}
+.file{display:inline-flex;align-items:center}.file input{position:absolute;opacity:0;width:1px;height:1px}
+.box{background:#191627;border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;align-items:start}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+canvas{display:block;width:100%;touch-action:none;border-radius:4px}
+#map{cursor:crosshair;aspect-ratio:8/5}
+#view{image-rendering:pixelated;aspect-ratio:32/18;background:#000}
+#shape,#front{aspect-ratio:8/5;background:#0f0d18}
+#land{cursor:crosshair;aspect-ratio:8/4}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 18px}.fields label{justify-content:space-between}
+label{display:inline-flex;gap:6px;align-items:center;font-size:14px}
+input[type=number]{width:6.2em;padding:5px 6px}
+input[type=range]{padding:0;border:0;min-height:24px;background:none;flex:1}
+input[type=color]{width:52px;padding:3px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{color:var(--soft);font-weight:400;text-align:left;padding:2px 4px}
+td{padding:2px 4px}
+tr[aria-selected=true] td{background:#2b2642}
+td input[type=number]{width:100%;min-width:4.6em}
+.sw{width:34px;height:26px;min-height:0;padding:0;border-radius:4px;image-rendering:pixelated}
+.sw[aria-pressed=true]{outline:2px solid var(--on);outline-offset:1px;background-color:transparent}
+#sectors button{min-width:40px}
+button.edited::after{content:" •";color:var(--on)}button.edited[aria-pressed=true]::after{color:inherit}
+#say{min-height:1.5em}#say.bad,#problems{color:var(--bad)}
+#problems:empty{display:none}
+#start{max-width:620px;margin:12vh auto;text-align:center}
+#fly{border:0;padding:0;max-width:none;max-height:none;width:100vw;height:100vh;background:#000;color:var(--text)}
+#fly[open]{display:flex;flex-direction:column}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--bg)}
+#stage{position:relative;flex:1;overflow:hidden}
+#stage canvas{position:absolute;width:auto;image-rendering:pixelated;border-radius:0}
+#halt{position:absolute;inset:0;margin:auto;width:max-content;height:max-content}
+a{color:var(--on)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<section id="start" class="box">
+  <h1>Vyper Sector Editor</h1>
+  <p>Choose your own <b>vyper.img</b>, or drop it here. It stays in this browser and is never uploaded.</p>
+  <p id="problem" role="alert" style="color:var(--bad)"></p>
+  <label class="file">Choose vyper.img<input type="file" id="disk"></label>
+  <p class="soft">This page contains no game code or data.</p>
+</section>
+<section id="edit" hidden>
+  <div class="row"><h1>Vyper Sector Editor</h1>
+    <button id="undo">Undo</button><button id="redo">Redo</button>
+    <button id="test" class="main">Fly this sector</button>
+    <button id="save">Save edited disk</button>
+    <button id="export">Save level file</button>
+    <label class="file">Open level file<input type="file" id="import" accept=".json,application/json"></label>
+    <button id="other">Different disk</button></div>
+  <div class="row"><span>Sector</span><span id="sectors" class="row" style="margin:0"></span>
+    <select id="from" aria-label="Copy from sector"></select><button id="copy">Copy into this sector</button>
+    <button id="reset">Put this sector back</button></div>
+  <p id="say" class="soft" role="status"></p>
+  <div id="problems" class="box" role="alert"></div>
+  <div class="row" id="tabs"><button data-tab="targets">Targets</button><button data-tab="scenery">Scenery</button><button data-tab="enemies">Enemies and points</button></div>
+  <div class="two">
+    <div data-in="targets">
+      <div class="box"><h2>Map: the 16 targets from above</h2>
+        <canvas id="map" tabindex="0" aria-label="Map of the sector. Drag targets, or select one and use the arrow keys."></canvas>
+        <p class="soft">You fly up the map. Drag a target to move it. With the arrow keys, hold Shift for bigger steps. Targets never overlap in depth, because the game draws them in that order.</p>
+        <div class="row"><label>Target <select id="who"></select></label>
+          <label>Left/right <input type="number" id="tx" step="64"></label>
+          <label>Distance <input type="number" id="tz"></label>
+          <label id="phl">Moving part starts at <input type="number" id="ph" step="128"></label></div>
+        <div class="row"><span class="soft">Arrange all:</span><button data-lay="rows">Rows</button><button data-lay="zigzag">Zigzag</button><button data-lay="vee">V shape</button><button data-lay="circle">Circle</button><button data-lay="scatter">Scatter</button><button data-lay="mirror">Mirror</button></div>
+      </div>
+      <div class="box"><h2>Target design: all 16 share it</h2>
+        <canvas id="shape" aria-label="Front view of the target. Drag boxes; drag the corner handle to resize."></canvas>
+        <p class="soft">Front view. Drag a box to move it, or its corner to resize it. Later boxes are drawn over earlier ones.</p>
+        <div class="scroll"><table><thead><tr><th>Box</th><th>Left</th><th>Bottom</th><th>Width</th><th>Height</th><th>Nearer by</th><th>Colour</th></tr></thead><tbody id="boxes"></tbody></table></div>
+      </div>
+    </div>
+    <div data-in="scenery">
+      <div class="box"><h2>Scenery: 42 boxes, the same in all nine sectors</h2>
+        <p class="soft">From above. This is the far part of the city, behind the targets, up to the exit gate. The gate is grey and stays where it is.</p>
+        <canvas id="land" tabindex="0" aria-label="Scenery from above. Drag a box, or select one and use the arrow keys."></canvas>
+        <p class="soft" style="margin-top:12px">From the front. Drag a box to move it, or its corner to resize it. Shift-click selects several.</p>
+        <canvas id="front" tabindex="0" aria-label="Scenery from the front. Drag a box; drag the corner handle to resize. Arrow keys move it."></canvas>
+        <div class="row" style="margin-top:8px"><button id="whole">Select whole building</button><label><input type="checkbox" id="zoom" style="min-height:0"> Zoom in on the selection</label><button id="dup">Duplicate</button><button id="del">Remove</button><button id="flip">Mirror all</button><button id="clearw">Remove all</button><button id="resetw">Put scenery back</button></div>
+        <p class="soft" id="free"></p>
+        <div class="row" id="wfields"><label>Box <select id="wwho"></select></label><label>Left <input type="number" data-w="l" step="64"></label><label>Bottom <input type="number" data-w="b" step="64"></label><label>Width <input type="number" data-w="w" step="64"></label><label>Height <input type="number" data-w="h" step="64"></label><label>Distance <input type="number" data-w="z"></label></div>
+        <div class="row" id="winks"></div>
+      </div>
+    </div>
+    <div data-in="enemies">
+      <div class="box"><h2>Enemies in this sector</h2><div class="fields" id="foes"></div>
+        <p class="soft">Enemies take turns: they roam freely, then fly in formation, then roam again. Times are in pictures, about 10 a second. Up to eight fly at once, at a fixed speed; that is in the game's code and not editable here.</p></div>
+      <div class="box"><h2>Points and fuel in this sector</h2><div class="fields" id="points"></div>
+        <p class="soft">The tunnel ones count for the tunnel that leads out of this sector. Sector 9 has none.</p></div>
+      <div class="box"><h2>Make it easier or harder</h2><div class="row"><button data-level="-1">Easier enemies</button><button data-level="1">Harder enemies</button></div>
+        <p class="soft">Changes shots, times, heights and range together, one step at a time.</p></div>
+    </div>
+    <div>
+      <div class="box"><h2>How it looks from the cockpit</h2>
+        <canvas id="view" width="640" height="180" aria-label="View of the selected target"></canvas>
+        <div class="row" style="margin-top:8px"><label style="flex:1">Distance <input type="range" id="dist" min="20" max="480" value="110"></label><label style="flex:1">Height <input type="range" id="alt" min="256" max="12000" step="64" value="1875"></label></div>
+        <div class="row"><label>Picture <select id="look"><option value="1">TV, composite: stripes blend</option><option value="0">TV, every dot sharp</option><option value="2">RGB monitor</option></select></label>
+        <label data-in="targets"><input type="checkbox" id="flash" style="min-height:0"> Show it flashing</label></div>
+        <p class="soft">Through the composite plug, a TV turns the game's fine stripes into solid colours. The game sets the Mindset up for this. Real TVs vary a little.</p></div>
+      <div class="box" data-in="targets"><h2>Moving part</h2>
+        <div id="motion"><div class="row"><label>Box <select id="core"></select></label><label>moves <select id="kind"><option value="0">up and down</option><option value="1">side to side</option></select></label></div>
+        <div class="row" id="updown"><label>from height <input type="number" id="low" step="64"></label><label>to <input type="number" id="high" step="64"></label></div>
+        <div class="row" id="side"><label>starting from box <select id="ref"></select></label><label>travel <input type="number" id="travel" step="64"></label></div></div>
+        <p class="soft" id="nomotion">In sector 9 the game has no moving part.</p></div>
+      <div class="box"><h2>Colours of the sector</h2><div id="pal"></div>
+        <p class="soft">A TV and an RGB monitor show different colours, so each one has both. The sky, the instrument panel and the scenery use them too.</p></div>
+      <div class="box" data-in="targets"><h2>Flashing</h2><label>A target flashes for <input type="number" id="time" min="30" max="3000" step="10"> pictures</label>
+        <p class="soft">At about 10 pictures a second. Sector 1 normally has 500, sector 9 has 300.</p></div>
+    </div>
+  </div>
+  <p class="soft">Tunnels are not here: the game makes up their bends each time. <a href="https://github.com/thePublicer/Mindset_Vyper">Source code</a> (GPL v2).</p>
+</section>
+</main>
+<dialog id="fly"><div id="bar"><button id="back" class="main">Back to the editor</button><button id="again">Start again</button>
+  <button class="cheat" data-bit="1" aria-pressed="true">Endless fuel</button><button class="cheat" data-bit="2" aria-pressed="true">Shield</button><button class="cheat" data-bit="4" aria-pressed="true">Missiles always destroy targets</button><button id="mute" aria-pressed="false">Mute</button>
+  <span class="soft">Arrows steer · Z fire · X throttle · Space missile/laser · Return scanner</span></div>
+  <div id="stage"><canvas id="game" width="640" height="200" aria-label="Game screen"></canvas><button id="halt" class="main" hidden>Continue</button></div></dialog>
+<script>
+"use strict";
+const WASM="@WASM@", $=s=>document.getElementById(s), clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+let vm, mem;
+
+/* ==== the disk ====
+ * The game is 124,416 bytes from the disk's sector 73.  Its data starts at 9180h.  20 pages of its code are hidden with a
+ * key from sector 9; the numbers that say how targets move are in there. */
+const GAME=73*512, DATA=0x9180, WALLS=198;
+const T={time:0x0a94,color:0x17cc,pal:0x1898,ph:0x5d71,x:0x5e71,z:0x5f91,l:0x60b1,b:0x6141,d:0x61d1,w:0x6261,h:0x62f1};
+/* per sector: what the enemies do, then points and fuel.  [key, data offset, least, most, shown as, unit] */
+const FOES=[["shots",0xe4f4,1,5,"Enemy shots at once"],["range",0xe560,0,0,"Range"],["loose",0xe52a,50,5000,"They roam for"],["form",0xe53c,50,5000,"They fly in formation for"],["sway",0xe54e,20,1000,"Formation sways every"],["low",0xe518,256,24000,"Formation's lowest height"],["high",0xe506,2304,28672,"Formation's greatest height"]],
+ POINTS=[["target",0xe49a,0,999,"A target"],["laser",0xe4ac,0,999,"An enemy, by laser"],["missile",0xe4be,0,999,"An enemy, by missile"],["tkill",0xe4d0,0,999,"An enemy in the tunnel"],["tclear",0xe4e2,0,999,"Getting through the tunnel"],["tfuel",0xe488,0,2500,"Fuel after the tunnel"]], TABLES=[...FOES,...POINTS];
+const FIRST={shots:0xe2e2,range:0xe2dc,loose:0xe2e8,form:0xe2ea,sway:0xe2ec,low:0xe2e6,high:0xe2e4,target:0x54ca,laser:0xe2cc,missile:0xe2ca,tkill:0xe330,tclear:0xe332,tfuel:0xe32c};
+/* sectors 1-5 keep enemies this far from the city's edges; from sector 6 on it is how far from you they may go */
+const ranges=s=>s<5?[0,80000]:[4000,98000];
+/* scenery: boxes 14-55 of the game's 198.  0-13 are the exit gate and 184-197 the gate you came in by; the game measures from those */
+const SC={l:0x19c4,b:0x2180,w:0x230c,h:0x2498,z:0x1b50,c:0x2624},SCN=42,SC0=14,SZ0=584,SZ1=926,TOP=24576;
+const word=(d,o)=>d[o]|d[o+1]<<8, put=(d,o,v)=>{d[o]=v;d[o+1]=v>>8;}, s16=v=>v<<16>>16;
+const at=o=>GAME+DATA+o;
+const mask=(d,o)=>{const i=(o-0x31F0)%256;return word(d,9*512)^word(d,9*512+i);};
+const moveAt=(s,k)=>0x3e62+34*s+6*k;              /* k: 0 kind, 1 low, 2 high, 3 moving box * 2 */
+const ZMIN=300,ZMAX=580,SIZE=16320;
+
+function read(d,s){
+  const t=o=>i=>word(d,at(o+i*2)),r={};
+  r.time=word(d,at(T.time+2*s));r.pal=[0,1,2,3,4].map(i=>word(d,at(T.pal+10*s+2*i)));
+  r.t=Array.from({length:16},(_,i)=>({x:s16(t(T.x+32*s)(i)),z:t(T.z+32*s)(i),ph:s<8?t(T.ph+32*s)(i):0}));
+  r.box=Array.from({length:8},(_,i)=>({l:s16(t(T.l+16*s)(i)),b:t(T.b+16*s)(i),w:t(T.w+16*s)(i),h:t(T.h+16*s)(i),d:0-s16(t(T.d+16*s)(i)),c:t(T.color+16*s)(i)&15}));
+  if(s<8){const m=[0,1,2,3].map(k=>{const o=moveAt(s,k);return word(d,GAME+o)^mask(d,o);});
+    r.kind=m[0];r.core=m[3]/2;r.ref=r.kind===1?r.core-m[1]/2:0;r.low=r.kind===1?0:m[1];r.high=m[2];}
+  else{r.kind=3;r.core=7;r.ref=0;r.low=0;r.high=1024;}
+  r.en={};for(const[k,o]of TABLES)r.en[k]=k==="shots"?word(d,at(o+2*s))>>1:k==="range"?word(d,at(o+2*s))+65536*s16(word(d,at(0xe572+2*s))):word(d,at(o+2*s));
+  return r;}
+const readW=d=>Array.from({length:SCN},(_,i)=>{const t=o=>word(d,at(o+2*(SC0+i)));return{l:s16(t(SC.l)),b:s16(t(SC.b))+1875,w:t(SC.w),h:t(SC.h),z:t(SC.z),c:t(SC.c)&15};});
+function writeW(d,W){[...W].sort((a,b)=>b.z-a.z).forEach((q,i)=>{const t=(o,v)=>put(d,at(o+2*(SC0+i)),v);t(SC.l,q.l);t(SC.b,q.b-1875);t(SC.w,q.w);t(SC.h,q.h);t(SC.z,q.z);t(SC.c,q.c*0x1111);});}
+function write(d,s,r){
+  put(d,at(T.time+2*s),r.time);r.pal.forEach((v,i)=>put(d,at(T.pal+10*s+2*i),v));
+  [...r.t].sort((a,b)=>b.z-a.z).forEach((t,i)=>{put(d,at(T.x+32*s+2*i),t.x);put(d,at(T.z+32*s+2*i),t.z);if(s<8)put(d,at(T.ph+32*s+2*i),t.ph);});
+  r.box.forEach((b,i)=>{const o=16*s+2*i;put(d,at(T.l+o),b.l);put(d,at(T.b+o),b.b);put(d,at(T.d+o),-b.d);put(d,at(T.w+o),b.w);put(d,at(T.h+o),b.h);put(d,at(T.color+o),b.c*0x1111);});
+  for(const[k,o]of TABLES)put(d,at(o+2*s),k==="shots"?r.en[k]*2:r.en[k]);put(d,at(0xe572+2*s),r.en.range>>16);
+  if(s===0)for(const[k,o]of TABLES)if(r.en[k]!==B[0].en[k]){ /* the first game after start-up does not look in the tables, but uses these */
+    put(d,at(FIRST[k]),word(d,at(o)));if(k==="range")put(d,at(0xe2de),r.en.range>>16);if(k==="loose")put(d,at(0xe31a),r.en.loose);if(k==="sway")put(d,at(0xe302),r.en.sway);
+    if(k==="shots")for(let i=0;i<r.en.shots+4;i++)put(d,at(0xe246+2*i),i<r.en.shots?0x1bc:11*(i-r.en.shots+1));}
+  if(s<8)[r.kind,r.kind===1?(r.core-r.ref)*2:r.low,r.high,r.core*2].forEach((v,k)=>{const o=moveAt(s,k);put(d,GAME+o,v^mask(d,o));});}
+
+/* ==== rules: what the game can cope with ==== */
+const span=r=>Math.max(...r.box.map(b=>b.d))-Math.min(...r.box.map(b=>b.d));
+/* leftmost and rightmost place a box's left edge may have: the game adds these in 16 bits */
+function reach(r){const l=r.box.filter((b,i)=>r.kind!==1||i!==r.core).map(b=>b.l);if(r.kind===1)l.push(r.box[r.ref].l,r.box[r.ref].l+r.high+256);return[-32768-Math.min(0,...l),32767-Math.max(0,...l)];}
+/* a part that slides sideways keeps its direction in the lowest bit of its place, so start it even */
+function fit(r,t){const[a,b]=reach(r);t.x=clamp(Math.round(t.x),a+1,b);if(r.kind===1)t.x&=~1;}
+const bounds=r=>r.kind===1?[0,r.high]:[r.low,r.high];
+/* keep the targets apart in depth; they are drawn in that order, so two may not mix */
+function settle(r){const g=Math.max(1,span(r)),o=[...r.t].sort((a,b)=>b.z-a.z);
+  o.forEach((t,i)=>{t.z=clamp(Math.round(t.z),ZMIN,ZMAX);if(i)t.z=Math.min(t.z,o[i-1].z-g);});
+  for(let i=15;i>=0;i--)o[i].z=Math.max(o[i].z,i===15?ZMIN:o[i+1].z+g);}
+/* the free distance nearest to the one wanted */
+function freeZ(r,t,want){const g=Math.max(1,span(r)),ok=z=>z>=ZMIN&&z<=ZMAX&&r.t.every(o=>o===t||Math.abs(o.z-z)>=g);
+  want=clamp(Math.round(want),ZMIN,ZMAX);for(let k=0;k<300;k++){if(ok(want+k))return want+k;if(ok(want-k))return want-k;}return t.z;}
+/* bring everything into the ranges the game allows; also used on level files, which may hold anything */
+function tidy(r,s){const n=(v,a,b,f)=>Number.isFinite(+v)&&v!==null&&v!==""?clamp(Math.round(+v),a,b):f;
+  r.time=n(r.time,30,3000,500);r.pal=r.pal.map(v=>n(v,0,65535,0));
+  r.box.forEach(b=>{b.l=n(b.l,-8192,SIZE,0);b.b=n(b.b,0,SIZE,0);b.w=n(b.w,0,SIZE,512);b.h=n(b.h,0,SIZE,512);b.d=n(b.d,0,16,0);b.c=n(b.c,0,15,0);});
+  if(s<8){r.kind=r.kind===1?1:0;r.core=n(r.core,1,7,7);r.ref=r.kind===1?n(r.ref,0,r.core-1,0):0;r.low=r.kind===1?0:n(r.low,0,SIZE,0);r.high=n(r.high,r.low+256,SIZE+256,r.low+1024);}
+  else{r.kind=3;r.core=7;r.ref=0;r.low=0;r.high=1024;}
+  const en={};for(const[k,,a,b]of TABLES){const[lo,hi]=k==="range"?ranges(s):[a,b];en[k]=n(r.en[k],lo,hi,B[s]?B[s].en[k]:lo);}en.high=Math.max(en.high,en.low+2048);r.en=en;
+  const[a,b]=bounds(r);r.t.forEach(t=>{t.x=n(t.x,-32768,32767,0);t.z=n(t.z,ZMIN,ZMAX,400);t.ph=s<8?clamp(n(t.ph,0,65535,a),a,b)&~127:0;if(s<8&&t.ph<a)t.ph+=128;fit(r,t);});
+  settle(r);return r;}
+function tidyW(W){const n=(v,a,b,f)=>Number.isFinite(+v)&&v!==null&&v!==""?clamp(Math.round(+v),a,b):f;
+  W.forEach(q=>{q.l=n(q.l,-32768,32767,0);q.b=n(q.b,0,TOP,0);q.w=n(q.w,0,20480,1024);q.h=n(q.h,0,TOP,1024);q.z=n(q.z,SZ0,SZ1,700);q.c=n(q.c,0,15,5);});return W;}
+/* the gate's opening is from -14050 to -11050, 1300 high.  After a box you can come down about 40 and go sideways about 80 for each step of distance */
+const blocks=q=>{const go=928-q.z;return q.w&&q.h&&q.b<1300&&q.b+q.h>1000+go*40&&q.l<-12800-go*80&&q.l+q.w>-12300+go*80;};
+/* The DOS player finds addresses by their look.  Sector numbers must not look like one. */
+function lookalikes(d){let n=0;for(let i=DATA;i<124416-18;i++){const w=word(d,GAME+i);if(w!==0x0A28&&w!==0x18F3)continue;
+  const m=word(d,GAME+i+16),s=word(d,GAME+i+2);if(i===0x1779A||(s<=0x60&&(m===0xFFFF||m===0xAAAA||m===0x5555)))n++;}return n;}
+function problems(){const out=[];S.forEach((r,s)=>{if(!edited(s))return;
+  if(!r.box.some(b=>b.w>=256&&b.h>=256))out.push(`Sector ${s+1}: make at least one box 256 wide and high, or missiles cannot hit the targets.`);
+  if(Math.min(...r.box.filter(b=>b.w&&b.h).map(b=>b.b))>12000)out.push(`Sector ${s+1}: the targets float too high to reach.`);});
+  W.forEach((q,i)=>{if(sceneryEdited()&&blocks(q))out.push(`Scenery box ${i+1} shuts off the exit gate, so nobody could leave a sector. Make it smaller or move it away from the gate.`);});
+  if(!out.length&&lookalikes(image())!==133)out.push("One number happens to look like an address to the DOS version. Move the last thing you changed a little.");
+  return out;}
+
+/* ==== state ==== */
+let base=null, B=[], S=[], BW=[], W=[], tab="targets", wsel=[0], cur=0, sel=0, pick=0, past=[], next=[], saved="";
+const R=()=>S[cur], same=(a,b)=>JSON.stringify(a)===JSON.stringify(b), edited=s=>!same(S[s],B[s]), copyOf=o=>JSON.parse(JSON.stringify(o)), sceneryEdited=()=>!same(W,BW);
+function image(){const d=base.slice();S.forEach((r,s)=>{if(edited(s))write(d,s,r);});if(sceneryEdited())writeW(d,W);return d;}
+const snap=()=>JSON.stringify({S,W,cur,sel,pick,tab,wsel});
+let mark="";
+function begin(){mark=snap();}                     /* before a change */
+function done(){if(mark&&(m=>!same(m.S,S)||!same(m.W,W))(JSON.parse(mark))){past.push(mark);if(past.length>200)past.shift();next=[];}mark="";say("");keep();draw();}
+function change(f){begin();f(R());tidy(R(),cur);done();}
+function changeW(f){begin();f(W);tidyW(W);done();}
+function restore(j){const o=JSON.parse(j);({S,W,cur,sel,pick,tab,wsel}=o);keep();draw();}
+$("undo").onclick=()=>{if(past.length){next.push(snap());restore(past.pop());}};
+$("redo").onclick=()=>{if(next.length){past.push(snap());restore(next.pop());}};
+const say=(t,bad)=>{$("say").textContent=t;$("say").className=bad?"bad":"soft";};
+
+/* ==== level files: only what you changed ==== */
+function level(){const o={format:"vyper-sectors",version:1,sectors:{}};S.forEach((r,s)=>{if(!edited(s))return;const e={};
+  if(r.time!==B[s].time)e.flashTime=r.time;if(!same(r.pal,B[s].pal))e.palette=r.pal;if(!same(r.t,B[s].t))e.targets=r.t.map(t=>[t.x,t.z,t.ph]);
+  if(!same(r.box,B[s].box))e.boxes=r.box.map(b=>[b.l,b.b,b.w,b.h,b.d,b.c]);
+  const m=r=>[r.kind,r.core,r.ref,r.low,r.high];if(!same(m(r),m(B[s])))e.motion=m(r);
+  if(!same(r.en,B[s].en))e.enemies=TABLES.map(([k])=>r.en[k]);o.sectors[s+1]=e;});if(sceneryEdited())o.scenery=W.map(q=>[q.l,q.b,q.w,q.h,q.z,q.c]);return o;}
+function useLevel(o){if(!o||o.format!=="vyper-sectors"||o.version!==1||typeof o.sectors!=="object"||!o.sectors)throw 0;const N=copyOf(B);let n=0,V=copyOf(BW);const list=(a,n,m)=>{if(!Array.isArray(a)||a.length!==n||m&&!a.every(x=>Array.isArray(x)&&x.length===m))throw 0;return a;};
+  if(o.scenery)V=tidyW(list(o.scenery,SCN,6).map(([l,b,w,h,z,c])=>({l,b,w,h,z,c})));
+  for(const k in o.sectors){const s=+k-1,e=o.sectors[k];if(!(s>=0&&s<9&&Number.isInteger(s))||!e)throw 0;const r=N[s];
+    if("flashTime"in e)r.time=e.flashTime;if(e.palette)r.pal=list(e.palette,5).slice();if(e.targets)r.t=list(e.targets,16,3).map(([x,z,ph])=>({x,z,ph}));
+    if(e.boxes)r.box=list(e.boxes,8,6).map(([l,b,w,h,d,c])=>({l,b,w,h,d,c}));if(e.motion)[r.kind,r.core,r.ref,r.low,r.high]=list(e.motion,5);if(e.enemies)list(e.enemies,TABLES.length).forEach((v,i)=>{r.en[TABLES[i][0]]=v;});tidy(r,s);n++;}
+  return[N,n,V];}
+function keep(){try{localStorage.setItem("vyper.sectors",JSON.stringify(level()));}catch(e){}}
+function download(name,data,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
+$("export").onclick=()=>{if(!S.some((_,s)=>edited(s))&&!sceneryEdited())return say("Nothing is changed yet, so there is no level to save.",1);download("vyper-sectors.json",JSON.stringify(level()),"application/json");say("Saved vyper-sectors.json. It holds only your changes, so you can share it with others who have the game.");};
+$("import").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(f)openLevel(await f.text());};
+function openLevel(t){try{const[N,n,V]=useLevel(JSON.parse(t));begin();S=N;W=V;done();say(`Opened a level file with ${n} changed sector${n===1?"":"s"}${sceneryEdited()?" and changed scenery":""}.`);}catch(e){say("That is not a sector file from this editor.",1);}}
+$("save").onclick=()=>{if(problems().length)return say("Fix the problem below first.",1);download("vyper-edited.img",image(),"application/octet-stream");say("Saved vyper-edited.img. Your own vyper.img is unchanged.");};
+
+/* ==== opening a disk ==== */
+const STORE="vyper.img";
+function insert(b,quiet){const bad=()=>{if(!quiet)$("problem").textContent="That is not the disk this editor knows. It needs the 166,400-byte vyper.img.";return false;};
+  if(b.length!==vm.disk_size())return bad();new Uint8Array(mem.buffer,vm.disk_buffer(),b.length).set(b);if(!vm.disk_ok())return bad();
+  base=b.slice();B=[...Array(9).keys()].map(s=>read(base,s));S=copyOf(B);BW=readW(base);W=copyOf(BW);past=[];next=[];cur=sel=pick=0;wsel=[0];
+  try{const j=localStorage.getItem("vyper.sectors");if(j){const[N,n,V]=useLevel(JSON.parse(j));S=N;W=V;if(n||sceneryEdited())say("Your last changes are still here.");}}catch(e){}
+  try{let s="";for(const x of b)s+=String.fromCharCode(x);localStorage.setItem(STORE,btoa(s));}catch(e){}
+  $("start").hidden=true;$("edit").hidden=false;draw();return true;}
+async function openFile(f){if(!f)return;if(/\.json$/i.test(f.name)&&base)return openLevel(await f.text());if(insert(new Uint8Array(await f.arrayBuffer())))return;if(base)say("That is not a disk this editor knows.",1);}
+$("disk").onchange=e=>{openFile(e.target.files[0]);e.target.value="";};
+addEventListener("dragover",e=>e.preventDefault());addEventListener("drop",e=>{e.preventDefault();openFile(e.dataTransfer.files[0]);});
+$("other").onclick=()=>{try{localStorage.removeItem(STORE);}catch(e){}base=null;$("edit").hidden=true;$("start").hidden=false;$("problem").textContent="";};
+
+/* ==== colours ==== */
+const tv=w=>[w&7,w>>3&7,w>>6&7].map(v=>v<<5|v<<2|v>>1), hex=c=>"#"+c.map(v=>v.toString(16).padStart(2,"0")).join("");
+const rgbi=i=>[4,2,1].map(b=>(i&b?170:0)+(i&8?85:0));
+let look=1; /* 0 TV, sharp; 1 TV, composite; 2 monitor, as in machine.h */
+const tone=w=>look===2?rgbi(w>>12):tv(w), ink=(r,i)=>hex(tone(r.pal[i]));
+/* the one colour a stripe of two colours turns into: ntsc() of machine.h, worked out for an endless stripe */
+function blend(a,b){if(look!==1)return a.map((v,i)=>v+b[i]>>1);const C=[1,0,-1,0],Q=[0,1,0,-1];let y=0,i=0,q=0;
+  const sig=[a,a,b,b].map((c,h)=>{const[R,G,B]=c.map(v=>v/255),k=1+h&3;return .299*R+.587*G+.114*B+(.596*R-.274*G-.322*B)*C[k]+(.211*R-.523*G+.312*B)*Q[k];});
+  y=(sig[0]+sig[1]+sig[2]+sig[3])/4;sig.forEach((v,h)=>{const k=1+h&3;i+=(v-y)*C[k]/2;q+=(v-y)*Q[k]/2;});
+  return[y+.956*i+.621*q,y-.272*i-.647*q,y-1.106*i+1.703*q].map(v=>Math.round(clamp(v,0,1)*255));}
+const mix=(r,c)=>c>>2===(c&3)?ink(r,c&3):hex(blend(tone(r.pal[c>>2]),tone(r.pal[c&3])));
+
+/* ==== map ==== */
+const map=$("map"),mg=map.getContext("2d");
+function size(c){const d=devicePixelRatio||1,w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return d;}
+const mx=x=>(x+32768)/65536*map.width, mz=z=>(ZMAX+12-z)/(ZMAX-ZMIN+30)*map.height;
+const boxX=(r,i,t)=>r.kind===1&&i===r.core?r.box[r.ref].l+t.ph:r.box[i].l, boxB=(r,i,t)=>r.kind===0&&i===r.core?t.ph:r.box[i].b;
+function extent(r,t){let a=1e9,b=-1e9;r.box.forEach((q,i)=>{if(q.w&&q.h){const l=boxX(r,i,t);a=Math.min(a,l);b=Math.max(b,l+q.w);}});return a>b?[0,512]:[a,b];}
+function drawMap(){const d=size(map),r=R(),g=mg;g.fillStyle=ink(r,1);g.fillRect(0,0,map.width,map.height);g.fillStyle="rgba(0,0,0,.35)";g.fillRect(0,0,map.width,map.height);
+  g.strokeStyle="rgba(255,255,255,.16)";g.lineWidth=d;g.fillStyle="rgba(255,255,255,.75)";g.font=`${12*d}px system-ui`;g.textBaseline="bottom";
+  for(let z=300;z<=550;z+=50){g.beginPath();g.moveTo(0,mz(z));g.lineTo(map.width,mz(z));g.stroke();g.textAlign="left";g.fillText(z,4*d,mz(z)-2*d);}
+  g.setLineDash([6*d,6*d]);g.beginPath();g.moveTo(mx(0),0);g.lineTo(mx(0),map.height);g.stroke();g.setLineDash([]);
+  g.textAlign="center";g.fillText("▲ you start on this line",mx(0),map.height-3*d);
+  const o=r.t.map((t,i)=>[t,i]).sort((a,b)=>b[0].z-a[0].z);
+  for(const[t,i]of o){const[a,b]=extent(r,t),x=mx(t.x+a),w=Math.max(6*d,mx(t.x+b)-x),h=Math.max(5*d,mz(0)-mz(span(r)+2)),y=mz(t.z);
+    g.fillStyle=mix(r,(r.box.reduce((m,q)=>q.w*q.h>m.w*m.h?q:m,r.box[0])).c);g.fillRect(x,y-h/2,w,h);g.lineWidth=(i===sel?3:1)*d;g.strokeStyle=i===sel?"#ffb35c":"#000";g.strokeRect(x,y-h/2,w,h);
+    g.textAlign="left";g.textBaseline="middle";g.lineWidth=3*d;g.strokeStyle="#000";g.strokeText(i+1,x+w+4*d,y);g.fillStyle=i===sel?"#ffb35c":"#fff";g.fillText(i+1,x+w+4*d,y);}}
+const spot=(c,e)=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)/r.width*c.width,(e.clientY-r.top)/r.height*c.height];};
+let drag=null;
+map.onpointerdown=e=>{const[x,y]=spot(map,e),r=R(),d=devicePixelRatio||1;let best=null,m=1e9;r.t.forEach((t,i)=>{const[a,b]=extent(r,t),X=clamp(x,mx(t.x+a),mx(t.x+b)),v=Math.hypot(x-X,(y-mz(t.z))*1.5);if(v<m){m=v;best=i;}});
+  if(m>26*d)return;sel=best;begin();const t=r.t[sel];drag={x:t.x-(x/map.width*65536),z:t.z+y/map.height*(ZMAX-ZMIN+30)};map.setPointerCapture(e.pointerId);draw();};
+map.onpointermove=e=>{if(!drag)return;const[x,y]=spot(map,e),r=R(),t=r.t[sel];t.x=Math.round((drag.x+x/map.width*65536)/64)*64;fit(r,t);t.z=freeZ(r,t,drag.z-y/map.height*(ZMAX-ZMIN+30));draw();};
+map.onpointerup=map.onpointercancel=()=>{if(drag){drag=null;done();}};
+map.onkeydown=e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(!k)return;e.preventDefault();const n=e.shiftKey?8:1;
+  change(r=>{const t=r.t[sel];t.x+=k[0]*128*n;if(k[1]){const g=Math.max(1,span(r));let z=t.z;for(let i=1;i<300;i++){z=t.z+k[1]*(n>1?10:1)*(i===1?1:0)+(i>1?k[1]*(i-1+(n>1?10:1)):0);if(z>ZMAX||z<ZMIN)return;if(r.t.every(o=>o===t||Math.abs(o.z-z)>=g)){t.z=z;return;}}}});};
+
+/* ==== arrangements ==== */
+const LAY={rows:i=>[(i%4-1.5)*15000+(i>>2&1?3000:-3000),ZMAX-i*17],zigzag:i=>[[-24000,-8000,8000,24000,8000,-8000][i%6],ZMAX-i*17],
+  vee:i=>[(i&1?1:-1)*(1500+(15-i)*1900),ZMAX-i*17],circle:i=>{const k=15-i,a=Math.acos(1-2*(k+.5)/16);return[(i&1?1:-1)*Math.sin(a)*25000,ZMAX-i*17];},
+  scatter:()=>[(Math.random()-.5)*56000,ZMIN+Math.random()*(ZMAX-ZMIN)]};
+document.querySelectorAll("[data-lay]").forEach(b=>b.onclick=()=>change(r=>{const k=b.dataset.lay,[p,q]=extent(r,r.t[0]),mid=(p+q)/2;
+  if(k==="mirror")r.t.forEach(t=>t.x=-t.x-2*mid);else r.t.forEach((t,i)=>{const[x,z]=LAY[k](i);t.x=Math.round((x-mid)/64)*64;t.z=z;});}));
+
+/* ==== target design ==== */
+const shape=$("shape"),sg=shape.getContext("2d");let frame_=null;
+function shapeFrame(){const r=R(),t=r.t[sel];let a=0,b=1024,h=1024;r.box.forEach((q,i)=>{if(!q.w&&!q.h)return;const l=boxX(r,i,t);a=Math.min(a,l);b=Math.max(b,l+q.w);h=Math.max(h,boxB(r,i,t)+q.h);});
+  if(r.kind===1)b=Math.max(b,r.box[r.ref].l+r.high+r.box[r.core].w);if(r.kind===0)h=Math.max(h,r.high+r.box[r.core].h);
+  const k=Math.min(shape.width/(b-a+1200),shape.height/(h+900));return{k,x:(shape.width-(b-a)*k)/2-a*k,y:shape.height-350*k};}
+function drawShape(){const d=size(shape),r=R(),t=r.t[sel],g=sg,f=frame_||shapeFrame();g.fillStyle=ink(r,0);g.fillRect(0,0,shape.width,shape.height);g.fillStyle=ink(r,1);g.fillRect(0,f.y,shape.width,shape.height);
+  r.box.forEach((q,i)=>{if(!q.w||!q.h)return;g.fillStyle=mix(r,q.c);g.fillRect(f.x+boxX(r,i,t)*f.k,f.y-(boxB(r,i,t)+q.h)*f.k,q.w*f.k,q.h*f.k);});
+  const q=r.box[pick],x=f.x+boxX(r,pick,t)*f.k,y=f.y-(boxB(r,pick,t)+q.h)*f.k;g.lineWidth=4*d;g.strokeStyle="#000";g.strokeRect(x,y,q.w*f.k,q.h*f.k);g.lineWidth=2*d;g.strokeStyle="#ffb35c";g.strokeRect(x,y,q.w*f.k,q.h*f.k);
+  g.fillStyle="#ffb35c";g.fillRect(x+q.w*f.k-6*d,y-6*d,12*d,12*d);}
+let pull=null;
+shape.onpointerdown=e=>{const[x,y]=spot(shape,e),r=R(),t=r.t[sel],f=shapeFrame(),d=devicePixelRatio||1;const q=r.box[pick],X=f.x+(boxX(r,pick,t)+q.w)*f.k,Y=f.y-(boxB(r,pick,t)+q.h)*f.k;let size_=Math.hypot(x-X,y-Y)<18*d;
+  if(!size_){let hit=-1;r.box.forEach((q,i)=>{const l=f.x+boxX(r,i,t)*f.k,b=f.y-boxB(r,i,t)*f.k;if(q.w&&q.h&&x>=l-3*d&&x<=l+q.w*f.k+3*d&&y<=b+3*d&&y>=b-q.h*f.k-3*d)hit=i;});if(hit<0)return;pick=hit;}
+  frame_=f;begin();pull={size_,x,y,o:copyOf(r.box[pick]),ph:r.t.map(t=>t.ph)};shape.setPointerCapture(e.pointerId);draw();};
+shape.onpointermove=e=>{if(!pull)return;const[x,y]=spot(shape,e),r=R(),q=r.box[pick],o=pull.o,n=v=>Math.round(v/64)*64,dx=(x-pull.x)/frame_.k,dy=(pull.y-y)/frame_.k;
+  if(pull.size_){q.w=Math.max(64,n(o.w+dx));q.h=Math.max(64,n(o.h+dy));}
+  else{const moving=pick===r.core;if(!(moving&&r.kind===1))q.l=n(o.l+dx);if(!(moving&&r.kind===0))q.b=Math.max(0,n(o.b+dy));}
+  q.l=clamp(q.l,-8192,SIZE);q.b=clamp(q.b,0,SIZE);q.w=clamp(q.w,0,SIZE);q.h=clamp(q.h,0,SIZE);draw();};
+shape.onpointerup=shape.onpointercancel=()=>{if(pull){pull=null;frame_=null;tidy(R(),cur);done();}};
+/* boxes are listed far to near, as the game draws them */
+function setDepth(r,i,d){r.box[i].d=clamp(d,0,16);for(let j=0;j<i;j++)r.box[j].d=Math.min(r.box[j].d,r.box[i].d);for(let j=i+1;j<8;j++)r.box[j].d=Math.max(r.box[j].d,r.box[i].d);}
+const FIELDS=["l","b","w","h","d"], NAMES=["left","bottom","width","height","nearer by"];
+$("boxes").innerHTML=[0,1,2,3,4,5,6,7].map(i=>`<tr data-i="${i}"><td><button class="num" aria-label="Select box ${i+1}">${i+1}</button></td>${FIELDS.map((f,k)=>`<td><input type="number" data-f="${f}" step="${f==="d"?1:64}" aria-label="Box ${i+1} ${NAMES[k]}"></td>`).join("")}<td><button class="sw" aria-label="Colour of box ${i+1}"></button></td></tr>`).join("")+`<tr><td colspan="7"><div class="row" id="inks" style="margin:6px 0 0">${[...Array(16).keys()].map(c=>`<button class="sw" data-c="${c}"></button>`).join("")}</div></td></tr>`;
+document.querySelectorAll("#boxes tr[data-i]").forEach(tr=>{const i=+tr.dataset.i;tr.querySelectorAll("button").forEach(b=>b.onclick=()=>{pick=i;draw();});
+  tr.querySelectorAll("input").forEach(n=>{n.onfocus=()=>{if(pick!==i){pick=i;draw();}};n.onchange=()=>{if(n.value==="")return draw();change(r=>{const f=n.dataset.f;if(f==="d")setDepth(r,i,+n.value);else r.box[i][f]=+n.value;});};});});
+document.querySelectorAll("#inks .sw").forEach(b=>b.onclick=()=>change(r=>{r.box[pick].c=+b.dataset.c;}));
+
+/* ==== scenery: from above and from the front ==== */
+const land=$("land"),front=$("front");
+const lx=(c,x)=>(x+36000)/72000*c.width, lz=z=>(940-z)/(940-570)*land.height;
+function near(){if(!$("zoom").checked)return null;const a=wsel.map(i=>W[i]);const l=Math.min(...a.map(q=>q.l)),r=Math.max(...a.map(q=>q.l+q.w)),t=Math.max(...a.map(q=>q.b+q.h)),b=Math.min(...a.map(q=>q.b));return[(l+r)/2,(t+b)/2,Math.max(3000,(r-l)*1.6,(t-b)*1.6*front.width/front.height)];}
+let held_=null;
+function frontFrame(){const n=near();if(!n){const k=Math.min(front.width/72000,front.height/30000);return{k,x:front.width/2,y:front.height-900*k};}const k=front.width/n[2];return{k,x:front.width/2-n[0]*k,y:Math.min(front.height*.95,front.height/2+n[1]*k)};}
+function drawLand(){const r=R();let d=size(land),g=land.getContext("2d"),H=land.height;gates=gates||fixed();
+  g.fillStyle=ink(r,1);g.fillRect(0,0,land.width,H);g.fillStyle="rgba(0,0,0,.35)";g.fillRect(0,0,land.width,H);g.strokeStyle="rgba(255,255,255,.16)";g.lineWidth=d;g.font=`${12*d}px system-ui`;g.textBaseline="bottom";g.fillStyle="rgba(255,255,255,.75)";
+  for(let z=600;z<=900;z+=50){g.beginPath();g.moveTo(0,lz(z));g.lineTo(land.width,lz(z));g.stroke();g.fillText(z,4*d,lz(z)-2*d);}
+  const bar=(q,f,o,w)=>{const x=lx(land,q.l),W_=Math.max(3*d,lx(land,q.l+q.w)-x);g.fillStyle=f;g.fillRect(x,lz(q.z)-3*d,W_,6*d);g.strokeStyle=o;g.lineWidth=w*d;g.strokeRect(x,lz(q.z)-3*d,W_,6*d);};
+  for(const q of gates)if(q.i<SC0)bar(q,"#8d8a99","#000",1);
+  W.forEach((q,i)=>{if(q.w&&q.h&&!wsel.includes(i))bar(q,mix(r,q.c),"#000",1);});wsel.forEach(i=>bar(W[i],mix(r,W[i].c),"#ffb35c",2.5));
+  g.fillStyle="#fff";g.textAlign="center";g.fillText("exit gate",lx(land,-12500),lz(928)+20*d);g.textAlign="left";
+  d=size(front);g=front.getContext("2d");const f=held_&&held_.f||frontFrame(),box=q=>[f.x+q.l*f.k,f.y-(q.b+q.h)*f.k,q.w*f.k,q.h*f.k];
+  g.fillStyle=ink(r,0);g.fillRect(0,0,front.width,front.height);g.fillStyle=ink(r,1);g.fillRect(0,f.y,front.width,front.height);
+  for(const q of gates)if(q.i<SC0){g.fillStyle="#8d8a99";g.fillRect(...box(q));}
+  W.map((q,i)=>[q,i]).sort((a,b)=>b[0].z-a[0].z).forEach(([q])=>{if(!q.w||!q.h)return;g.fillStyle=mix(r,q.c);g.fillRect(...box(q));g.strokeStyle="rgba(0,0,0,.55)";g.lineWidth=d;g.strokeRect(...box(q));});
+  wsel.forEach(i=>{const b=box(W[i]);g.lineWidth=4*d;g.strokeStyle="#000";g.strokeRect(...b);g.lineWidth=2*d;g.strokeStyle="#ffb35c";g.strokeRect(...b);});
+  if(wsel.length===1){const b=box(W[wsel[0]]);g.fillStyle="#ffb35c";g.fillRect(b[0]+b[2]-6*d,b[1]-6*d,12*d,12*d);}}
+/* boxes that touch, at about the same distance */
+function building(i){const got=new Set([i]),near_=(a,b)=>Math.abs(a.z-b.z)<=2&&a.l<=b.l+b.w&&b.l<=a.l+a.w&&a.b<=b.b+b.h&&b.b<=a.b+a.h;for(let more=1;more;){more=0;W.forEach((q,j)=>{if(q.w&&q.h&&!got.has(j)&&[...got].some(k=>near_(W[k],q))){got.add(j);more=1;}});}return[...got];}
+function grab(c,e,hit){const d=devicePixelRatio||1,[x,y]=spot(c,e);let i=-1,resize=false;
+  if(c===front){const f=frontFrame(),q=W[wsel[0]];if(wsel.length===1&&Math.hypot(x-(f.x+(q.l+q.w)*f.k),y-(f.y-(q.b+q.h)*f.k))<16*d){resize=true;i=wsel[0];}}
+  if(i<0)i=hit(x,y,d);if(i<0)return;if(e.shiftKey&&!resize){wsel=wsel.includes(i)?wsel.length>1?wsel.filter(k=>k!==i):wsel:[i,...wsel];return draw();}
+  if(!wsel.includes(i))wsel=[i];begin();held_={c,x,y,resize,f:frontFrame(),o:wsel.map(k=>({...W[k]}))};c.setPointerCapture(e.pointerId);draw();}
+land.onpointerdown=e=>grab(land,e,(x,y,d)=>{let best=-1,m=14*d;W.forEach((q,i)=>{if(!q.w||!q.h)return;const v=Math.hypot(x-clamp(x,lx(land,q.l),lx(land,q.l+q.w)),y-lz(q.z));if(v<m||v===m&&wsel.includes(i)){m=v;best=i;}});return best;});
+front.onpointerdown=e=>grab(front,e,(x,y,d)=>{const f=frontFrame();let best=-1;W.map((q,i)=>[q,i]).sort((a,b)=>b[0].z-a[0].z).forEach(([q,i])=>{const l=f.x+q.l*f.k,b=f.y-q.b*f.k;if(q.w&&q.h&&x>=l-2*d&&x<=l+q.w*f.k+2*d&&y<=b+2*d&&y>=b-q.h*f.k-2*d)best=i;});return best;});
+/* move all of the selection, stopping together at the limits */
+function shift(o,dx,dy,dz){const lim=(v,k,a,b)=>clamp(v,a-Math.min(...o.map(q=>q[k])),b-Math.max(...o.map(q=>q[k])));dx=lim(dx,"l",-32768,32767);dy=lim(dy,"b",0,TOP);dz=lim(dz,"z",SZ0,SZ1);wsel.forEach((i,k)=>{W[i].l=o[k].l+dx;W[i].b=o[k].b+dy;W[i].z=o[k].z+dz;});}
+land.onpointermove=front.onpointermove=e=>{if(!held_)return;const h=held_,[x,y]=spot(h.c,e),n=v=>Math.round(v/64)*64;
+  if(h.resize){const q=W[wsel[0]],o=h.o[0];q.w=clamp(n(o.w+(x-h.x)/h.f.k),64,20480);q.h=clamp(n(o.h+(h.y-y)/h.f.k),64,TOP);}
+  else if(h.c===land)shift(h.o,n((x-h.x)/land.width*72000),0,Math.round((h.y-y)/land.height*370));else shift(h.o,n((x-h.x)/h.f.k),n((h.y-y)/h.f.k),0);draw();};
+land.onpointerup=land.onpointercancel=front.onpointerup=front.onpointercancel=()=>{if(held_){held_=null;tidyW(W);done();}};
+land.onkeydown=front.onkeydown=e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();return $("del").click();}if(!k)return;e.preventDefault();const n=e.shiftKey?8:1;
+  changeW(()=>shift(wsel.map(i=>({...W[i]})),k[0]*128*n,e.target===front?k[1]*128*n:0,e.target===land?k[1]*n:0));};
+const spare=()=>W.map((q,i)=>i).filter(i=>!W[i].w||!W[i].h);
+$("whole").onclick=()=>{wsel=building(wsel[0]);draw();};$("zoom").onchange=()=>draw();
+$("del").onclick=()=>{changeW(W=>wsel.forEach(i=>{W[i].w=W[i].h=0;}));const i=W.findIndex(q=>q.w&&q.h);wsel=[i<0?0:i];draw();};
+$("dup").onclick=()=>{const f=spare();if(f.length<wsel.length)return say(`There are only 42 boxes, and ${f.length} ${f.length===1?"is":"are"} free. Remove some first.`,1);changeW(W=>{wsel=wsel.map((i,k)=>{W[f[k]]={...W[i],l:W[i].l+1024,z:W[i].z-1};return f[k];});});};
+$("clearw").onclick=()=>{changeW(W=>W.forEach(q=>{q.w=q.h=0;}));say("All scenery is gone but the gates. Type a width and height to start a new box, or use Undo.");};
+$("flip").onclick=()=>changeW(W=>W.forEach(q=>{if(q.w&&q.h)q.l=-25100-q.l-q.w;})); /* about the middle of the gate */
+$("resetw").onclick=()=>{begin();W=copyOf(BW);wsel=[0];done();say("The scenery is as it was on the disk you opened. Undo brings your changes back.");};
+for(let i=0;i<SCN;i++)$("wwho").add(new Option(i+1,i));$("wwho").onchange=e=>{wsel=[+e.target.value];draw();};
+document.querySelectorAll("[data-w]").forEach(n=>n.onchange=()=>{if(n.value==="")return draw();changeW(W=>{const q=W[wsel[0]],k=n.dataset.w;q[k]=+n.value;if((k==="w"||k==="h")&&q[k]&&!q[k==="w"?"h":"w"])q[k==="w"?"h":"w"]=1024;});});
+$("winks").innerHTML=[...Array(16).keys()].map(c=>`<button class="sw" data-c="${c}"></button>`).join("");
+document.querySelectorAll("#winks .sw").forEach(b=>b.onclick=()=>changeW(W=>wsel.forEach(i=>{W[i].c=+b.dataset.c;})));
+
+/* ==== enemies and points ==== */
+for(const[id,list]of[["foes",FOES],["points",POINTS]])$(id).innerHTML=list.map(([k,,a,b,t])=>`<label><span><span>${t}</span><br><span class="soft"></span></span><input type="number" data-en="${k}" min="${a}" max="${b}"></label>`).join("");
+document.querySelectorAll("[data-en]").forEach(n=>n.onchange=()=>{if(n.value==="")return draw();change(r=>{const k=n.dataset.en;r.en[k]=+n.value;if(k==="high")r.en.low=Math.min(r.en.low,Math.max(256,r.en.high-2048));});});
+/* one step of the way the game itself gets harder from sector to sector */
+document.querySelectorAll("[data-level]").forEach(b=>b.onclick=()=>{const d=+b.dataset.level;change(r=>{const e=r.en,by=f=>d>0?f:1/f;e.shots+=d;e.loose*=by(1.1);e.form*=by(.8);e.sway*=by(.8);e.high=Math.max(9728,e.high*by(.85));e.low=Math.min(e.low*by(.75),e.high-2048);e.range=cur<5?e.range+d*8000:e.range*by(.8);});say(d>0?"The enemies of this sector are a step harder.":"The enemies of this sector are a step easier.");});
+
+/* ==== the tabs ==== */
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;say("");draw();});
+$("look").onchange=e=>{look=+e.target.value;try{localStorage.setItem("vyper.look",look);}catch(e){}draw();};
+try{const l=localStorage.getItem("vyper.look");if(l!==null)look=clamp(+l|0,0,2);}catch(e){}
+
+/* ==== cockpit view: the game's own sums.  Screen x = 160 + x/z, y = 90 - y/z ==== */
+const view=$("view"),vg=view.getContext("2d"),shown=vg.createImageData(640,180);let tick=0,gates=null;
+/* the boxes that cannot be edited, in the game's order.  Some on the disk already have a right edge in place of a width */
+function fixed(){const w=(o,i)=>s16(word(base,at(o+2*i))),a=[];for(let i=0;i<WALLS;i++)if(i<SC0||i>=184){const L=w(0x1e68,i),r=w(0x1ff4,i),l=L||r?word(base,at(SC.l+2*i))+L*65536:w(SC.l,i),W_=word(base,at(SC.w+2*i));
+    a.push({i,l,w:L||r?W_+r*65536-l:W_,b:w(SC.b,i)+1875,h:w(SC.h,i),z:w(SC.z,i),c:word(base,at(SC.c+2*i))&15});}return a;}
+function drawView(){const r=R(),s=r.t[sel],[a,b]=extent(r,s),alt=+$("alt").value,far=$("dist").value,q0=W[wsel[0]],land=tab==="scenery"&&q0;
+  const cx=land?q0.l+q0.w/2:s.x+(a+b)/2,z0=(land?q0.z:s.z)-far,list=[],put_=(q,z)=>list.push({...q,z:((z-z0)%1000+1000)%1000});
+  if(!gates)gates=fixed();
+  for(const q of gates)if(q.i<SC0)put_(q,q.z);[...W].sort((p,q)=>q.z-p.z).forEach(q=>put_(q,q.z));
+  r.t.forEach((t,i)=>r.box.forEach((q,k)=>{let l=boxX(r,k,t),bt=boxB(r,k,t),c=q.c;
+    if(k===r.core&&r.kind<2){const lo=bounds(r)[0],n=bounds(r)[1]-lo,v=n?Math.abs(((t.ph-lo)+tick*128)%(2*n)-n):0;if(r.kind===1)l=r.box[r.ref].l+n-v;else bt=lo+n-v;if(!(i===sel&&$("flash").checked))c=tick+c&15;}
+    if(i===sel&&$("flash").checked&&tick&1)c^=15;
+    put_({l:t.x+l,w:q.w,b:bt,h:q.h,c},t.z-q.d);}));
+  for(const q of gates)if(q.i>=184)put_(q,q.z);
+  vm.set_look(look);const D=new Uint8Array(mem.buffer,vm.dots_buffer(),64000);D.fill(0,0,90*320);D.fill(1,90*320,180*320);
+  const rect=(x,y,X,Y,c)=>{x=Math.max(0,x);X=Math.min(320,X);y=Math.max(0,y);Y=Math.min(180,Y);for(;y<Y;y++)for(let i=x;i<X;i++)D[y*320+i]=i&1?c&3:c>>2;};
+  for(let z=100;z<=1000;z+=100){const y=90+Math.trunc(alt/z);rect(0,y,320,y+1,9);}
+  list.map((q,i)=>[q,i]).sort((p,q)=>q[0].z-p[0].z||p[1]-q[1]).forEach(([q])=>{if(q.z<2||!q.w||!q.h)return;const x=160+Math.trunc((q.l-cx)/q.z),X=160+Math.trunc((q.l+q.w-cx)/q.z),h=Math.trunc(q.h/q.z),y=90-Math.trunc((q.b-alt)/q.z)-h;rect(x,y,X,y+h,q.c);});
+  shown.data.set(new Uint8ClampedArray(mem.buffer,vm.draw_dots(180,r.pal[0],r.pal[1],r.pal[2],r.pal[3]),640*180*4));vg.putImageData(shown,0,0);}
+$("dist").oninput=$("alt").oninput=$("flash").onchange=()=>drawView();
+const still=matchMedia("(prefers-reduced-motion:reduce)");
+setInterval(()=>{if(base&&!$("edit").hidden&&!$("fly").open&&!document.hidden&&!still.matches){tick++;drawView();}},100);
+
+/* ==== the other controls ==== */
+for(let i=0;i<9;i++){const b=document.createElement("button");b.textContent=i+1;b.setAttribute("aria-label",`Sector ${i+1}`);b.onclick=()=>{cur=i;say("");draw();};$("sectors").append(b);$("from").add(new Option("Sector "+(i+1),i));}
+for(let i=0;i<16;i++)$("who").add(new Option(i+1,i));
+$("who").onchange=e=>{sel=+e.target.value;draw();};
+const number=(id,f)=>{$(id).onchange=e=>{if(e.target.value==="")return draw();change(r=>f(r,+e.target.value));};};
+number("tx",(r,v)=>{r.t[sel].x=v;});number("tz",(r,v)=>{const t=r.t[sel];t.z=freeZ(r,t,v);});number("ph",(r,v)=>{r.t[sel].ph=v;});
+number("low",(r,v)=>{r.low=clamp(v,0,SIZE);if(r.high<r.low+256)r.high=r.low+256;});number("high",(r,v)=>{r.high=v;});number("travel",(r,v)=>{r.high=v;});number("time",(r,v)=>{r.time=v;});
+$("kind").onchange=e=>change(r=>{r.kind=+e.target.value;r.low=0;r.high=clamp(r.high,256,4096);});
+$("core").onchange=e=>change(r=>{r.core=+e.target.value;});$("ref").onchange=e=>change(r=>{r.ref=+e.target.value;});
+$("copy").onclick=()=>{const f=+$("from").value;if(f===cur)return say("Choose a different sector to copy from.",1);change(r=>{const c=copyOf(S[f]);if((f<5)!==(cur<5))c.en.range=100000-c.en.range;Object.assign(r,c);if(cur<8&&c.kind===3){Object.assign(r,{kind:0,core:7,ref:0,low:r.box[7].b,high:r.box[7].b+1024});r.t.forEach(t=>t.ph=r.low);}});say(`Copied sector ${f+1} into sector ${cur+1}.`);};
+$("reset").onclick=()=>{begin();S[cur]=copyOf(B[cur]);done();say(`Sector ${cur+1} is as it was on the disk you opened. Undo brings your changes back.`);};
+const PN=["Sky","Ground","Buildings and gauges","Panel and lights","Screen border"];
+$("pal").innerHTML=PN.map((n,i)=>`<div class="row"><label style="flex:1">${n} <input type="color" data-i="${i}" aria-label="${n} on a TV"></label><label>monitor <select data-i="${i}" aria-label="${n} on a monitor">${["Black","Blue","Green","Cyan","Red","Magenta","Brown","Light grey","Dark grey","Light blue","Light green","Light cyan","Light red","Pink","Yellow","White"].map((c,k)=>`<option value="${k}">${c}</option>`).join("")}</select></label></div>`).join("");
+document.querySelectorAll("#pal input").forEach(n=>n.onchange=()=>change(r=>{const i=+n.dataset.i,v=[1,3,5].map(k=>Math.round(parseInt(n.value.slice(k,k+2),16)*7/255));r.pal[i]=r.pal[i]&0xFE00|v[0]|v[1]<<3|v[2]<<6;}));
+document.querySelectorAll("#pal select").forEach(n=>n.onchange=()=>change(r=>{const i=+n.dataset.i;r.pal[i]=r.pal[i]&0x0FFF|n.value<<12;}));
+
+function draw(){if(!base)return;document.querySelectorAll("[data-in]").forEach(e=>{e.hidden=e.dataset.in!==tab;});
+  document.querySelectorAll("[data-tab]").forEach(b=>{const t=b.dataset.tab;b.setAttribute("aria-pressed",t===tab);b.className=(t==="scenery"?sceneryEdited():t==="enemies"?!same(R().en,B[cur].en):!same({...R(),en:0},{...B[cur],en:0}))?"edited":"";});$("look").value=look;
+  const r=R(),t=r.t[sel],set=(id,v)=>{if(document.activeElement!==$(id)||!drag)$(id).value=v;};
+  [...$("sectors").children].forEach((b,i)=>{b.setAttribute("aria-pressed",i===cur);b.className=edited(i)?"edited":"";});
+  set("who",sel);set("tx",t.x);set("tz",t.z);set("ph",t.ph);$("phl").hidden=cur===8;set("time",r.time);
+  $("motion").hidden=cur===8;$("nomotion").hidden=cur!==8;$("updown").hidden=r.kind!==0;$("side").hidden=r.kind!==1;
+  const opt=(id,a,b,v)=>{const e=$(id);if(e.length!==b-a)e.replaceChildren(...Array.from({length:b-a},(_,i)=>new Option(a+i+1,a+i)));e.value=v;};opt("core",1,8,r.core);opt("ref",0,r.core,r.ref);
+  set("kind",r.kind);set("low",r.low);set("high",r.high);set("travel",r.high);
+  const sw=(b,c)=>{b.style.background=look===1||c>>2===(c&3)?mix(r,c):`repeating-linear-gradient(90deg,${ink(r,c>>2)} 0 2px,${ink(r,c&3)} 2px 4px)`;};
+  document.querySelectorAll("#boxes tr[data-i]").forEach(tr=>{const i=+tr.dataset.i,q=r.box[i];tr.setAttribute("aria-selected",i===pick);tr.querySelectorAll("input").forEach(n=>{const f=n.dataset.f;n.value=q[f];n.disabled=i===r.core&&(r.kind===1&&f==="l"||r.kind===0&&f==="b");});sw(tr.querySelector(".sw"),q.c);});
+  document.querySelectorAll("#inks .sw").forEach(b=>{const c=+b.dataset.c,n=["sky","ground","buildings","panel"];sw(b,c);b.setAttribute("aria-label",c>>2===(c&3)?n[c&3]:n[c>>2]+" and "+n[c&3]);b.setAttribute("aria-pressed",r.box[pick].c===c);});
+  document.querySelectorAll("#pal input").forEach(n=>n.value=hex(tv(r.pal[+n.dataset.i])));document.querySelectorAll("#pal select").forEach(n=>n.value=r.pal[+n.dataset.i]>>12);
+  $("undo").disabled=!past.length;$("redo").disabled=!next.length;
+  if(!drag&&!pull&&!held_){const p=problems();$("problems").textContent=p.join(" ");$("save").disabled=!!p.length;$("test").disabled=!!p.length;}
+  const q=W[wsel[0]],left=spare().length;$("wwho").value=wsel[0];document.querySelectorAll("[data-w]").forEach(n=>{n.value=q[n.dataset.w];});$("free").textContent=`${wsel.length===1?`Box ${wsel[0]+1} is selected.`:`${wsel.length} boxes are selected.`} ${left} of 42 boxes ${left===1?"is":"are"} free.`;
+  document.querySelectorAll("#winks .sw").forEach(b=>{const c=+b.dataset.c,n=["sky","ground","buildings","panel"];sw(b,c);b.setAttribute("aria-label",c>>2===(c&3)?n[c&3]:n[c>>2]+" and "+n[c&3]);b.setAttribute("aria-pressed",q.c===c);});
+  document.querySelectorAll("[data-en]").forEach(n=>{const k=n.dataset.en,[t,o]=n.previousElementSibling.querySelectorAll(":scope>span");n.value=r.en[k];o.textContent=`normally ${B[cur].en[k]}`;n.disabled=cur===8&&k[0]==="t"&&k!=="target";if(k==="range"){[n.min,n.max]=ranges(cur);t.textContent=cur<5?"They keep this far from the city's edges":"They go this far from you at most";}});
+  if(tab==="targets"){drawMap();drawShape();}if(tab==="scenery")drawLand();drawView();}
+addEventListener("resize",draw);
+addEventListener("keydown",e=>{if(!base||$("fly").open||!(e.metaKey||e.ctrlKey)||e.key.toLowerCase()!=="z"||e.target.matches("input[type=number]"))return;e.preventDefault();(e.shiftKey?$("redo"):$("undo")).click();});
+
+/* ==== test flight: the player itself, started over the sector ==== */
+const game=$("game"),gg=game.getContext("2d"),picture=gg.createImageData(640,200),stage=$("stage"),held=new Set();
+const JOY={ArrowUp:1,KeyW:1,ArrowDown:2,KeyS:2,ArrowLeft:4,KeyA:4,ArrowRight:8,KeyD:8,KeyZ:16,ControlLeft:16,ControlRight:16,KeyX:32,ShiftLeft:32,ShiftRight:32},KEYS={Space:0x3920,KeyP:0x1970,Enter:0x1c0d};
+let running=false,last=0,debt=0,cheats=7,audio=null,gain=null,playAt=0,muted=false;
+function launch(){const d=image();new Uint8Array(mem.buffer,vm.disk_buffer(),d.length).set(d);if(!vm.disk_ok()||!vm.fly(cur)){leave();say("The game could not start that sector. Undo the last change and try again.",1);return;}
+  vm.set_cheats(cheats);vm.set_look(look);$("halt").hidden=true;running=true;last=performance.now();debt=0;held.clear();}
+function leave(){running=false;if(audio)audio.suspend();if($("fly").open)$("fly").close();}
+$("test").onclick=()=>{const A=window.AudioContext||window.webkitAudioContext;if(!audio&&A){try{audio=new A({sampleRate:48000});}catch(e){audio=new A();}gain=audio.createGain();gain.connect(audio.destination);}if(audio)audio.resume();$("fly").showModal();document.activeElement.blur();launch();};
+$("back").onclick=leave;$("fly").oncancel=e=>{e.preventDefault();leave();};$("again").onclick=e=>{launch();e.target.blur();};
+$("mute").onclick=e=>{muted=!muted;if(gain)gain.gain.value=+!muted;e.target.setAttribute("aria-pressed",muted);e.target.blur();};
+document.querySelectorAll(".cheat").forEach(b=>b.onclick=()=>{cheats^=+b.dataset.bit;b.setAttribute("aria-pressed",!!(cheats&b.dataset.bit));vm.set_cheats(cheats);b.blur();});
+const halt=()=>{if(running){running=false;held.clear();$("halt").hidden=false;}};$("halt").onclick=e=>{running=true;last=performance.now();$("halt").hidden=true;e.target.blur();};
+addEventListener("blur",()=>{if($("fly").open)halt();});document.addEventListener("visibilitychange",()=>{if(document.hidden&&$("fly").open)halt();});
+addEventListener("keydown",e=>{if(!$("fly").open||e.metaKey||e.altKey||!running)return;if(e.target.closest&&e.target.closest("button")&&(e.code==="Space"||e.code==="Enter"))return;
+  if(JOY[e.code]||KEYS[e.code])e.preventDefault();if(e.repeat)return;if(KEYS[e.code])vm.press(KEYS[e.code]);else if(JOY[e.code])held.add(e.code);});
+addEventListener("keyup",e=>held.delete(e.code));
+function sound(){const n=vm.sound_count();if(!n||!audio||audio.state!=="running")return;const now=audio.currentTime;if(playAt<now+.01)playAt=now+.06;if(playAt>now+.2)return;
+  const b=audio.createBuffer(1,n,48000);b.getChannelData(0).set(new Float32Array(mem.buffer,vm.sound(),n));const s=audio.createBufferSource();s.buffer=b;s.connect(gain);s.start(playAt);playAt+=n/48000;}
+function show(){picture.data.set(new Uint8ClampedArray(mem.buffer,vm.draw(),512000));gg.putImageData(picture,0,0);const W=stage.clientWidth,H=stage.clientHeight,h=Math.min(H/1.06,W/1.06*3/4),w=h*4/3,p=vm.screen_position();
+  game.style.width=w+"px";game.style.height=h+"px";game.style.left=(W-w)/2+((p&15)-11)*w*37/3200+"px";game.style.top=(H-h)/2+((p>>4)-8)*h/75+"px";stage.style.background="#"+vm.border_colour().toString(16).padStart(6,"0");}
+function loop(t){requestAnimationFrame(loop);if(!$("fly").open)return;if(running){let j=0;for(const k of held)j|=JOY[k]||0;vm.set_joystick(63&~j);debt+=clamp((t-last)/1000,0,.1)*60;last=t;
+  try{while(debt>=1){vm.field();debt--;}}catch(e){leave();say("The game stopped during the test flight. Undo the last change and try again.",1);return;}sound();}show();}
+
+(async()=>{const bytes=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));
+  const{instance}=await WebAssembly.instantiate(bytes,{env:{sin:Math.sin,cos:Math.cos,stop(){throw new Error("stopped");}}});
+  vm=instance.exports;mem=vm.memory;try{const s=localStorage.getItem(STORE);if(s)insert(Uint8Array.from(atob(s),c=>c.charCodeAt(0)),true);}catch(e){}requestAnimationFrame(loop);})()
+  .catch(()=>{$("problem").textContent="This browser cannot run the editor. It needs WebAssembly, which every current browser has.";});
+</script>
+</body>
+</html>
