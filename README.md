@@ -110,6 +110,8 @@ To change the game, edit `src/`: the modified disk is written to `build/vyper_re
 
 ## How the game works
 
+For the full explanation, rules included, see [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
 | Part | Labels in `src/game.s` |
 |---|---|
 | Frame loop | `main_loop`, `frame_begin`, `wait_flip` |
