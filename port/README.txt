@@ -14,6 +14,11 @@ Restart       Escape       Pause        Tab         Mute        M
 Full screen   F or F11     Other disk   O           Colours     C
 Speed         - and =
 
+Colours (C) goes round three pictures: TV, composite TV (fine stripes blend into solid colours) and monitor.
+
+Edited disks: this version also plays disks saved by the sector editor.
+The editor is VyperSectorEditor.html on the download page; open it in a browser.
+
 Cheats: 1 endless fuel, 2 shield, 3 missiles always destroy targets,
         G destroy all targets, N / B next / previous sector
 
