@@ -78,7 +78,7 @@ emulation, and the text font is a plain one drawn for this project. Hits make th
 
 ## Sector editor
 
-`make web` also writes `build/editor.html`. Open it in a browser and give it your `vyper.img`. For each of the nine sectors you can move the
+**Use it in a browser:** https://thepublicer.github.io/Mindset_Vyper/editor.html (`make web` also writes it, as `build/editor.html`). Give it your `vyper.img`. For each of the nine sectors you can move the
 16 targets, redesign them (eight boxes, one of which moves), and change the colours and how long a target flashes. You can also set what
 the enemies do (shots, formations, heights, range) and the points and fuel they bring. The scenery is 42 boxes that all nine sectors share.
 **Fly this sector** starts the game there at once.

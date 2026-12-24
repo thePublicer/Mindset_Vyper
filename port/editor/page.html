@@ -65,7 +65,7 @@ a{color:var(--on)}
   <p>Choose your own <b>vyper.img</b>, or drop it here. It stays in this browser and is never uploaded.</p>
   <p id="problem" role="alert" style="color:var(--bad)"></p>
   <label class="file">Choose vyper.img<input type="file" id="disk"></label>
-  <p class="soft">This page contains no game code or data.</p>
+  <p class="soft">This page contains no game code or data. <a href="https://thepublicer.github.io/Mindset_Vyper/">Play the game</a></p>
 </section>
 <section id="edit" hidden>
   <div class="row"><h1>Vyper Sector Editor</h1>
@@ -136,7 +136,7 @@ a{color:var(--on)}
         <p class="soft">At about 10 pictures a second. Sector 1 normally has 500, sector 9 has 300.</p></div>
     </div>
   </div>
-  <p class="soft">Tunnels are not here: the game makes up their bends each time. <a href="https://github.com/thePublicer/Mindset_Vyper">Source code</a> (GPL v2).</p>
+  <p class="soft">Tunnels are not here: the game makes up their bends each time. <a href="https://thepublicer.github.io/Mindset_Vyper/">Play the game</a>, also from your edited disk. <a href="https://github.com/thePublicer/Mindset_Vyper/blob/main/docs/HOW_IT_WORKS.md">How the game works</a>. <a href="https://github.com/thePublicer/Mindset_Vyper">Source code</a> (GPL v2).</p>
 </section>
 </main>
 <dialog id="fly"><div id="bar"><button id="back" class="main">Back to the editor</button><button id="again">Start again</button>
@@ -261,7 +261,10 @@ function openLevel(t){try{const[N,n,V]=useLevel(JSON.parse(t));begin();S=N;W=V;d
 $("save").onclick=()=>{if(problems().length)return say("Fix the problem below first.",1);download("vyper-edited.img",image(),"application/octet-stream");say("Saved vyper-edited.img. Your own vyper.img is unchanged.");};
 
 /* ==== opening a disk ==== */
-const STORE="vyper.img";
+const STORE="vyper.editor.img";  /* not the player's: that one may hold an edited disk, and edits are kept as differences from this one */
+const stored=k=>{const s=localStorage.getItem(k);return s?Uint8Array.from(atob(s),c=>c.charCodeAt(0)):null;};
+function original(b){let c=-1;for(const x of b){c^=x;for(let k=0;k<8;k++)c=c>>>1^(0xEDB88320&-(c&1));}return(~c>>>0)===0x8c2a1dd0;}
+function recall(){const own=stored(STORE);if(own)return own;const b=stored("vyper.img");return b&&original(b)?b:null;}
 function insert(b,quiet){const bad=()=>{if(!quiet)$("problem").textContent="That is not the disk this editor knows. It needs the 166,400-byte vyper.img.";return false;};
   if(b.length!==vm.disk_size())return bad();new Uint8Array(mem.buffer,vm.disk_buffer(),b.length).set(b);if(!vm.disk_ok())return bad();
   base=b.slice();B=[...Array(9).keys()].map(s=>read(base,s));S=copyOf(B);BW=readW(base);W=copyOf(BW);past=[];next=[];cur=sel=pick=0;wsel=[0];
@@ -485,7 +488,7 @@ function loop(t){requestAnimationFrame(loop);if(!$("fly").open)return;if(running
 
 (async()=>{const bytes=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));
   const{instance}=await WebAssembly.instantiate(bytes,{env:{sin:Math.sin,cos:Math.cos,stop(){throw new Error("stopped");}}});
-  vm=instance.exports;mem=vm.memory;try{const s=localStorage.getItem(STORE);if(s)insert(Uint8Array.from(atob(s),c=>c.charCodeAt(0)),true);}catch(e){}requestAnimationFrame(loop);})()
+  vm=instance.exports;mem=vm.memory;try{const b=recall();if(b)insert(b,true);}catch(e){}requestAnimationFrame(loop);})()
   .catch(()=>{$("problem").textContent="This browser cannot run the editor. It needs WebAssembly, which every current browser has.";});
 </script>
 </body>
