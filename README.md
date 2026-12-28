@@ -78,6 +78,22 @@ centred while the program starts): button 1 fires, 2 is the throttle, and on a f
 as on the Mindset when you are hit, crash or scrape a tunnel wall; VGA has no room around the picture, so the edge that moves off is
 lost for that moment. So far it has only run in DOSBox-X, not on a real PC.
 
+### Amiga 500 prototype
+
+The whole game for a stock Amiga 500 (68000, 512 KB, PAL), with title, sound and music. There is no download, because the finished disk
+contains the game. Build your own from your `vyper.img`; on a Mac:
+
+    brew install m68k-elf-binutils
+    make sources
+    sh port/amiga/build.sh      # writes build/amiga/vyper-test-0.adf, a disk that starts by itself
+
+The game's flight code is translated from 80186 to 68000 while building, and the blitter draws the scenery. Pictures and the game's memory were
+compared with the original's in all nine sectors, and are the same. It manages 10 to 12 pictures a second there; the Mindset makes about 10.
+
+It takes a joystick, a two-button pad or a CD32 pad in port 2, or a modern controller through Amiberry. It has no cheats. So far it has only
+run in emulators, not on a real Amiga, and no real CD32 pad has been tried.
+[port/amiga/README.md](port/amiga/README.md) has the controls, the timings and how it works.
+
 ### Cheats
 
 Cheats are off until you turn them on:
@@ -127,7 +143,7 @@ sums of [Mindset_Rust](https://github.com/thePublicer/Mindset_Rust)'s `composite
 | `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
 | `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
 | `assets/screens` | pictures made by running the disk in `tools/vyrun.c` |
-| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor, `dos/` the DOS version |
+| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor, `dos/` the DOS version, `amiga/` the Amiga 500 version |
 | `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
 
     make            # assemble, rebuild the disk, compare
