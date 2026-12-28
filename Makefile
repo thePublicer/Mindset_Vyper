@@ -1,4 +1,4 @@
-.PHONY: all verify sources assets player app web dos
+.PHONY: all verify sources assets player app web dos amiga
 
 all: verify
 
@@ -30,6 +30,10 @@ web: | build
 # build/dos/VYPER.COM, the prototype for DOS PCs with a 386 and VGA
 dos: | build
 	sh port/dos/build.sh
+
+# build/amiga/vyper-test-0.adf, the flight on an Amiga 500 (needs vyper.img and m68k-elf-binutils).  The disk contains the game.
+amiga: sources | build
+	sh port/amiga/build.sh 0
 
 build:
 	mkdir -p build
