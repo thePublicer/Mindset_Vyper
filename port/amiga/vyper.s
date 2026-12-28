@@ -343,7 +343,7 @@ read_stick:                             | bits 0-5 low when pressed: up down lef
         bclr    #4,%d1
 1:      btst    #6,POTINP(%a6)          | bit 14
         beq.s   1f
-        tst.w   throttle_key
+        tst.l   throttle_key
         beq.s   2f
 1:      bclr    #5,%d1
 2:      or.w    #0x3f00,%d1
@@ -365,6 +365,7 @@ each_field:
         tst.w   flying
         ble.s   1f
         bsr     keyboard
+        bsr     pad
         tst.w   paused
         bne.s   1f
         subq.w  #1,sound_wait
@@ -2194,16 +2195,26 @@ sound_write:
 | Fire or any key: fly.  Left mouse button: the battle test.
 pressed:                                | fire, mouse, or a key going down: Z set.  Changes d0, d1.
         btst    #3,0xbfed01             | has the keyboard sent something?
-        beq     fire
+        beq     any_button
         move.b  0xbfec01,%d1
         or.b    #0x40,0xbfee01          | say that it was read, for at least 85 microseconds
         move.w  #150,%d0
 1:      dbra    %d0,1b
         and.b   #0xbf,0xbfee01
         btst    #0,%d1                  | the bits come upside down, "key let go" last; so do the two codes sent at power on
-        beq     fire
+        beq     any_button
         moveq   #0,%d0
         rts
+any_button:                             | fire, or anything on a CD32 pad
+        bsr     fire
+        beq.s   9f
+        move.l  %d2,-(%sp)
+        bsr     read_pad
+        move.l  (%sp)+,%d2
+        tst.w   %d0
+        sle     %d0                     | none, or no pad: Z clear
+        tst.b   %d0
+9:      rts
 credits:
         move.w  TITLE,%d0
         bsr     colour
@@ -3097,6 +3108,87 @@ keyboard:
         moveq   #46,%d0                 | any other key
 3:      move.w  %d0,key_char
 9:      rts
+| ==== the CD32 pad in port 2 ====
+| With pin 5 held low its buttons come one by one on the second button's line, and the fire line is the clock.  After the seven buttons
+| comes a 1 and then a 0; a joystick has nothing that would answer so.
+| d0: what is pressed, from bit 6: blue, red, yellow, green, right shoulder, left shoulder, play; -1 no pad.  Changes d1, d2.
+read_pad:
+        bclr    #7,0xbfe001
+        bset    #7,0xbfe201
+        move.w  #0x6f00,POTGO(%a6)
+        moveq   #0,%d0
+        moveq   #9-1,%d1
+1:      tst.b   0xbfe001                | time for the pad to answer
+        tst.b   0xbfe001
+        tst.b   0xbfe001
+        tst.b   0xbfe001
+        move.w  POTINP(%a6),%d2
+        bset    #7,0xbfe001
+        bclr    #7,0xbfe001
+        add.w   %d2,%d2
+        add.w   %d2,%d2                 | bit 14
+        addx.w  %d0,%d0
+        dbra    %d1,1b
+        bclr    #7,0xbfe201
+        move.w  #0xff00,POTGO(%a6)      | an ordinary stick again: red is fire, blue the second button
+        moveq   #3,%d1
+        and.w   %d0,%d1
+        subq.w  #2,%d1
+        bne.s   1f
+        not.w   %d0
+        lsr.w   #2,%d0
+        and.w   #0x7f,%d0
+        rts
+1:      moveq   #-1,%d0
+        rts
+| 50 times a second when there is a pad; without one it looks about once a second
+pad:    tst.w   pad_seen
+        bne.s   1f
+        moveq   #63,%d0
+        and.w   field_now,%d0
+        bne   9f
+1:      bsr     read_pad
+        tst.w   %d0
+        bpl.s   1f
+        clr.w   pad_seen
+        clr.b   throttle_key+2
+        rts
+1:      move.w  pad_last,%d1
+        move.w  %d0,pad_last
+        tst.w   pad_seen
+        bne.s   1f
+        move.w  #1,pad_seen
+        move.w  %d0,%d1                 | what is held already is no press
+1:      btst    #2,%d0                  | right shoulder: throttle, like blue
+        sne     throttle_key+2
+        not.w   %d1
+        and.w   %d0,%d1
+        beq.s   9f
+        tst.w   paused
+        beq.s   1f
+        clr.w   paused
+        rts
+1:      btst    #0,%d1                  | play: pause; with both shoulders: start again
+        beq.s   2f
+        not.w   %d0
+        and.w   #6,%d0
+        bne.s   1f
+        moveq   #0x1b,%d0
+        bra.s   4f
+1:      move.w  #1,paused
+        rts
+2:      moveq   #0x20,%d0               | green: laser or missile
+        btst    #3,%d1
+        bne.s   4f
+        moveq   #0x0d,%d0               | yellow: scanner
+        btst    #4,%d1
+        bne.s   4f
+        moveq   #0x70,%d0               | left shoulder: crosshair
+        btst    #1,%d1
+        beq.s   9f
+4:      move.w  %d0,key_char
+9:      rts
+
 game_keys: .byte 0x20,0x40,0x70,0x19,0x0d,0x44,0x1b,0x45,0,0
 
 print:  move.b  (%a0)+,%d0              | a line starts with its row; text goes on at a3
@@ -3307,7 +3399,9 @@ pending: .space 18
 special: .space 2                       | -1 count layers only, 1 and 2 boxes one place late
 cursor: .space  2
 paused: .space  2
-throttle_key: .space 2                  | X, shift
+throttle_key: .space 4                  | X, shift, right shoulder of a pad
+pad_seen: .space 2
+pad_last: .space 2
 under_text: .space 8*LINE
 key_char: .space 2
         .globl  key_char,stick,front,cop_colours

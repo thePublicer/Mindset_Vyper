@@ -2,7 +2,8 @@
 """Run the Amiga version in the Amiberry emulator from the command line: no window, no sound, as fast as it goes.
 
     python3 port/amiga/amiberry.py battle N...    time the recorded battle of sectors N (build.sh must have made them)
-    python3 port/amiga/amiberry.py play N         title, new game, gate, tunnel, next sector, crash, title again
+    python3 port/amiga/amiberry.py play N         title, new game, gate, tunnel, next sector, crash, title again (PAD=1: with a CD32 pad in port 2)
+    python3 port/amiga/amiberry.py pad N          is a CD32 pad recognised, and a joystick not taken for one?
     python3 port/amiga/amiberry.py keys N         pause, throttle and the second button, shaking
     python3 port/amiga/amiberry.py disk N KICK    start the disk with your own Kickstart 1.3 ROM
 
@@ -36,7 +37,7 @@ DGROUP = 0xa280                         # where game_memory begins in the Mindse
 
 
 class Machine:
-    def __init__(self, sector, name, rom=None, disk=None, **pokes):
+    def __init__(self, sector, name, rom=None, disk=None, port2=None, **pokes):
         self.dir = os.path.join(BUILD, "amiberry", f"{name}{sector}")
         os.makedirs(self.dir, exist_ok=True)
         built = os.path.join(BUILD, f"s{sector}")
@@ -54,7 +55,7 @@ class Machine:
                 image[at:at + 2] = value.to_bytes(2, "big")
             open(rom, "wb").write(image)
         config = os.path.join(self.dir, "a500.uae")
-        open(config, "w").write(CONFIG)
+        open(config, "w").write(CONFIG.replace("joyport1=none\n", f"joyport1=kbd2\njoyport1mode={port2}\n") if port2 else CONFIG)
         log = os.path.join(self.dir, "log.txt")
         env = dict(os.environ, HOME=self.dir, CFFIXED_USER_HOME=self.dir)
         for system in "VIDEO", "AUDIO":
@@ -119,6 +120,10 @@ class Machine:
     def write(self, symbol, value):
         self("WRITE_MEM_BLOCK", hex(self.at(symbol)), value.to_bytes(2, "big").hex())
 
+    def on_title(self):
+        """Four seconds after the picture came; before the program starts, memory is full of ones."""
+        return 400 < self.read("field_now") < 0x8000 and self.read("music") == 1
+
     def halted(self):
         return re.search(r"CPU halted.*", open(self.log, errors="replace").read())
 
@@ -136,7 +141,7 @@ class Machine:
 
 def battle(sector):
     with Machine(sector, "battle", skip_title=1) as m:
-        m.until(lambda: m.read("count") and m.read("number") == m.read("count"), 120, "battle")
+        m.until(lambda: 0 < m.read("count") < 0x8000 and m.read("number") == m.read("count"), 120, "battle")
         time.sleep(0.3)
         n = m.read("count")
         ms = lambda ticks: ticks / 709.379
@@ -146,7 +151,8 @@ def battle(sector):
 
 def play(sector):
     """The pilot sets the stick in memory at each place where the program would read it (Amiberry takes no stick for port 2 this way)."""
-    with Machine(sector, "play", read_stick=0x4e75) as m:
+    port2 = "cd32joy" if os.environ.get("PAD") else None
+    with Machine(sector, "playpad" if port2 else "play", port2=port2, read_stick=0x4e75) as m:
         stopped = lambda: "stopped=1" in m("DEBUG_STATUS")
         shot = lambda name: m("SCREENSHOT", os.path.join(m.dir, name + ".png"))
 
@@ -243,7 +249,7 @@ def keys(sector):
         def button2():
             return not m.read("stick") & 32
         bad = []
-        m.until(lambda: m.read("field_now") > 400, 30, "title")
+        m.until(m.on_title, 30, "title")
         key(0x40)
         m.until(lambda: m.read("flying") == 1 and not m.read("wiping_in") and not m.read("game_state"), 30, "flight")
         check("nothing pressed", m.read("stick") == 0x3f3f)
@@ -286,6 +292,22 @@ def keys(sector):
             sys.exit(1)
 
 
+def pad(sector):
+    """Amiberry's command line presses none of its buttons; for those there is PAD=1 in run68.c."""
+    for kind, mode in ("nothing", None), ("a joystick", "djoy"), ("a CD32 pad", "cd32joy"):
+        with Machine(sector, "pad" + (mode or ""), port2=mode) as m:
+            m.until(m.on_title, 30, "title")
+            m("SEND_KEY", 0x40, 1)
+            time.sleep(0.1)
+            m("SEND_KEY", 0x40, 0)
+            m.until(lambda: m.read("flying") == 1 and not m.read("wiping_in") and not m.read("game_state"), 30, "flight")
+            seen, idle, end = set(), True, m.read("field_now") + 300
+            while m.read("field_now") < end:
+                seen.add(m.read("pad_seen"))
+                idle = idle and m.read("stick") == 0x3f3f and not m.read("paused") and not m.read("pad_last")
+            print(f"{kind} in port 2: {'right' if idle and seen == {int(mode == 'cd32joy')} else 'WRONG'}", flush=True)
+
+
 def disk(sector, kick):
     with Machine(sector, "disk", rom=os.path.abspath(kick), disk=os.path.join(BUILD, f"vyper-test-{sector}.adf")) as m:
         program = open(os.path.join(BUILD, f"s{sector}", "vyper.prg"), "rb").read()
@@ -307,6 +329,8 @@ if __name__ == "__main__":
             battle(int(n))
     elif what == "play":
         play(int(rest[0]))
+    elif what == "pad":
+        pad(int(rest[0]))
     elif what == "keys":
         keys(int(rest[0]))
     elif what == "disk" and len(rest) > 1:

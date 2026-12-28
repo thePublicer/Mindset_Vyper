@@ -4,6 +4,7 @@
  * TITLE=title_ref.bin: compares the title's two pictures and its music instead, then presses fire and flies.
  * PRESS=1 or 2 with it: only ends the title with fire or the mouse button, and says what comes next.
  * JOURNEY=journey.bin: compares a whole game (gate, tunnel, next sector, new game, crash) instead.  GO=n goes on past n differences, SAY=1 tells more.
+ * PAD=1: tries every button of a CD32 pad, and then a stick, instead.
  * FLY=n: afterwards flies freely for n fields.
  * symbols: output of m68k-elf-nm.  This knows the 68000 instructions and the blitter modes the program uses, not a whole Amiga. */
 #include <stdio.h>
@@ -46,8 +47,17 @@ static void blit(u16 size){int h=size>>6?size>>6:1024,w=size&63?size&63:64;u16 c
   if(c0&0x800)K[0x74/2]=mw(p[2]-mod[2]-2);
   for(int i=0;i<4;i++){K[(0x48+4*i)/2]=p[i]>>16;K[(0x4a+4*i)/2]=p[i];}}
 static u32 timer=0xffffff;static int intena,dmacon,joy,button,key;static long hum_at;
+/* What is in port 2: a stick (0) or a CD32 pad (1).  held: bit 6 blue or second button, 5 red or fire, then yellow, green, right shoulder,
+ * left shoulder, play.  Pin 5 low makes the pad's register shift: its first bit is out at once, the next at each rising edge of the fire line. */
+static int pad,held,bits=0x1ff,potgo=0xff00,pra,ddr;
+static int pin5(void){return !(potgo&0x2000)||potgo&0x1000;}
+static void pad_load(void){if(pin5())bits=(~held&0x7f)<<2|2;}
+static int fire_line(void){return ddr&128?pra>>7&1:!(held&32);}
+static int pin9(void){pad_load();return pad?bits>>8&1:!(held&64);}
+static void pad_wire(u32 a,u32 v){int was=fire_line();pad_load();if(a==0xbfe001)pra=v;else if(a==0xbfe201)ddr=v;else potgo=v;if(!pin5()&&!was&&fire_line())bits=bits<<1&0x1ff;}
 static u32 rd(u32 a,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0x80000){u32 v=0;for(int i=0;i<n;i++)v=v<<8|M[a+i];return v;}
-  if(a>=0xdff000&&a<0xdff200){a&=0x1ff;if(a==2)return 0;if(a==0xc)return joy;if(a==0x1e)return 0x20;if(a==0x1f)return 0x20;return 0;}
+  if(a>=0xdff000&&a<0xdff200){a&=0x1ff;if(a==2)return 0;if(a==0x16)return n==2?pin9()<<14:pin9()<<6;if(a==0xc)return joy;if(a==0x1e)return 0x20;if(a==0x1f)return 0x20;return 0;}
+  if(a==0xbfe201)return ddr;if(a==0xbfe001&&(held||ddr&128))return 0x7f|fire_line()<<7;
   if(a>=0xbfd000&&a<0xbfe002){if(a==0xbfd600)return timer>>16&255;if(a==0xbfd500)return timer>>8&255;if(a==0xbfd400)return timer&255;return a==0xbfe001&&button?button==2?0xbf:0x7f:0xff;}
   if(a==0xbfed01)return key?8:0;if(a==0xbfec01){int k=key;key=0;return k;}if(a==0xbfee01)return 0;
   stop("read outside");return 0;}
@@ -55,8 +65,8 @@ static void wr(u32 a,u32 v,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if
     if(trace>1&&a>=gm&&a<gm+HIGH-LOW)printf("w%d %05x %0*x  %s\n",n,(n==1?(a^1):a)-gm+LOW,2*n,v&(n==4?~0u:(1u<<8*n)-1),where(opc));
     for(int i=0;i<n;i++)M[a+i]=v>>8*(n-1-i);return;}
   if(a>=0xdff000&&a<0xdff200){a&=0x1fe;if(n==1)stop("byte to a chip");if(n==4){wr(0xdff000+a,v>>16,2);wr(0xdff002+a,v&0xffff,2);return;}
-    K[a/2]=v;if(a==0x58)blit(v);if(a==0x96){int o=dmacon;dmacon=v&0x8000?dmacon|v:dmacon&~v;if(dmacon&~o&4)hum_at=0;}if(a==0x9a)intena=v&0x8000?intena|v:intena&~v;return;}
-  if(a>=0xbfd000&&a<0xbfe202||a==0xbfee01)return;stop("write outside");}
+    K[a/2]=v;if(a==0x34)pad_wire(a,v);if(a==0x58)blit(v);if(a==0x96){int o=dmacon;dmacon=v&0x8000?dmacon|v:dmacon&~v;if(dmacon&~o&4)hum_at=0;}if(a==0x9a)intena=v&0x8000?intena|v:intena&~v;return;}
+  if(a==0xbfe001||a==0xbfe201){pad_wire(a,v);return;}if(a>=0xbfd000&&a<0xbfe202||a==0xbfee01)return;stop("write outside");}
 /* ---- interrupts: a field is about 13,000 instructions, and a sound buffer takes about as long ----
  * The same register settings go to the sound model of the other versions; both sounds are kept, side by side. */
 static int level=7,asked;static long next3=13000,next4=6000,tick;static u32 aud;static FILE*wav[2];static long wn[2];static float*pcm[2];static long np[2];
@@ -178,12 +188,28 @@ static void journey(const char*file){static u8 im[HIGH-LOW+32000];FILE*f=fopen(f
     if(bad){bads++;if(bads>=(getenv("GO")?atoi(getenv("GO")):1)){printf("journey: %d words or bytes wrong at event %ld\n",bad,n);exit(2);}}
     wr(st,stick,2);if(k)wr(key,k,2);for(int i=0;i<pokes;i++)wr(gm+poke[2*i],poke[2*i+1],2);step();}
   printf("journey: %ld events, %ld wrong; %ld pictures of the tunnel, %ld instructions each, most %ld\n",n,bads,tunnels,tunnel/(tunnels?tunnels:1),slow);exit(bads!=0);}
+/* PAD=1: plays with a CD32 pad and then with a stick, and says whether each button does what it should */
+static int wrongs;static void says(const char*what,int right){printf("%s: %s\n",what,right?"right":"WRONG");wrongs+=!right;}
+static int run_until(u32 a,int n,int want,int fields){for(long t=tick+13000L*fields;tick<t;){if((int)rd(a,n)==want)return 1;interrupts();step();}return 0;}
+static void run_fields(int n){run_until(LOAD,1,-1,n);}
+static void pads(void){u32 key=S("key_char"),st=S("stick"),paused=S("paused"),seen=S("pad_seen"),fly=S("flying"),halt=S("halted");
+  struct{int bit,code;const char*name;}K3[]={{8,0x20,"green: laser or missile"},{16,0x0d,"yellow: scanner"},{2,0x70,"left shoulder: crosshair"}};
+  pad=1;run_until(S("music"),2,1,900);run_fields(30);held=8;says("green ends the title",run_until(fly,2,1,60));held=0;
+  for(int i=0;i<4000&&(mw(gm+0x5570)||mw(gm+0x54d0)||i<200);i++)run_fields(1);
+  says("the pad is seen",rd(seen,2)==1);says("nothing pressed",rd(st,2)==0x3f3f&&!rd(key,2));
+  for(int i=0;i<3;i++){held=K3[i].bit;int a=run_until(key,2,K3[i].code,3);wr(key,0,2);run_fields(20);int once=!rd(key,2);held=0;run_fields(5);says(K3[i].name,a&&once);}
+  held=32;run_fields(15);says("red: fire",rd(st,2)==0x3f2f);held=64;run_fields(15);says("blue: throttle",rd(st,2)==0x3f1f);held=4;run_fields(15);says("right shoulder: throttle",rd(st,2)==0x3f1f);held=0;run_fields(15);says("all let go",rd(st,2)==0x3f3f);
+  held=1;run_fields(3);held=0;run_fields(30);int a=rd(paused,2);run_fields(60);says("play: pause",a==1&&rd(paused,2)==1);held=1;run_fields(3);held=0;says("play: go on",rd(paused,2)==0);run_fields(30);
+  held=6;run_fields(10);wr(key,0,2);held=7;says("play with both shoulders: start again",run_until(key,2,0x1b,3)&&!rd(paused,2)&&run_until(gm+0x54d0,2,0x23,60));held=0;run_fields(100);
+  pad=0;run_fields(5);says("the pad is gone",rd(seen,2)==0);
+  int quiet=1;for(int i=0;i<4;i++){held=i*32;for(int k=0;k<140;k++){run_fields(1);if(rd(seen,2)||rd(paused,2)||rd(key,2))quiet=0;}if((rd(st,2)&0x30)!=(~held>>1&0x10|~held>>1&0x20))quiet=0;}
+  says("a stick, both buttons, is no pad",quiet);if(PC==halt)stop("the program gave up");exit(wrongs!=0);}
 int main(int c,char**v){if(c<4)return 1;FILE*f=fopen(v[1],"rb");fread(M+LOAD,1,sizeof M-LOAD,f);fclose(f);f=fopen(v[2],"r");char t;while(nsym<6000&&fscanf(f,"%x %c %39s",&sym[nsym].a,&t,sym[nsym].n)==3)if(t!='a')nsym++;else if(!strncmp(sym[nsym].n,"G_",2)){var[nvar].a=sym[nsym].a;strcpy(var[nvar++].n,sym[nsym].n+2);}fclose(f);
   f=fopen(v[3],"rb");int from=c>4?atoi(v[4]):-1;static u8 ref[HIGH-LOW],page[16000];u32 chk=S("checked"),halt=S("halted"),res=S("results");gm=S("game_memory");u32 rq=0,rq2=0;for(int i=0;i<nvar;i++){if(!strcmp(var[i].n,"sound_request"))rq=var[i].a;if(!strcmp(var[i].n,"sound_request_hi"))rq2=var[i].a;}u32 num=S("number"),pg=S("page");
   u32 sw=S("sound_write"),st=S("sound_tick");int sounds=!!getenv("SOUNDS");for(int k=0;k<2;k++)pcm[k]=calloc(3000000,4);static double begin[30];
 csp_init();if(getenv("WAV"))for(int k=0;k<2;k++){char p[400];snprintf(p,400,"%s/%s.wav",getenv("WAV"),k?"model":"amiga");wav[k]=fopen(p,"wb");}else wav[0]=wav[1]=fopen("/dev/null","wb");for(int k=0;k<2;k++)fseek(wav[k],44,0);
   int pictures=rd(S("count"),2);long at=0,most=0;PC=LOAD;A[7]=0x7fffc;if(from==1)trace=c>5?2:1;
-  const char*tr=getenv("TITLE");if(tr)title(tr);else wr(S("skip_title"),1,2);if(getenv("JOURNEY"))journey(getenv("JOURNEY"));
+  const char*tr=getenv("TITLE");if(tr)title(tr);else wr(S("skip_title"),1,2);if(getenv("PAD")){wr(S("skip_title"),0,2);pads();}if(getenv("JOURNEY"))journey(getenv("JOURNEY"));
   for(;;){interrupts();if(PC==sw)sound_write();
     if(sounds&&PC==st){int n=rd(num,2);if(n%13==0&&n<299){u32 q=1u<<n/13;wr(gm+rq,q&0xffff,2);wr(gm+rq2,q>>16,2);begin[n/13]=np[1]/48000.;begin[n/13+1]=0;}}
     if(PC==chk){int n=rd(num,2);if(trace)exit(0);long now=count-at;at=count;if(now>most)most=now;fread(ref,1,sizeof ref,f);fread(page,1,sizeof page,f);int bad=0;

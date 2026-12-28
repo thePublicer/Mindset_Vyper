@@ -22,10 +22,21 @@ a recorded battle of 300 pictures and shows how long they took. After it, press 
 | X or Shift | the throttle, for sticks with one button |
 | Tab | pause; any key or fire goes on |
 
-Any Amiga joystick or two-button pad works. A CD32 pad is read as a two-button one: its other buttons do nothing yet. In Amiberry a modern
-controller can stand in for the joystick.
+Any Amiga joystick or two-button pad works. A CD32 pad has everything; the program notices one by itself, also when it is plugged in later:
 
-Not there yet: the CD32 pad's other buttons, and NTSC.
+| CD32 pad | |
+|---|---|
+| Red | fire |
+| Blue or right shoulder | throttle |
+| Green | laser or missile |
+| Yellow | scanner |
+| Left shoulder | crosshair |
+| Play | pause |
+| Play with both shoulders held | start again |
+
+Amiberry can make a CD32 pad of a modern controller: `-s joyport1=joy0 -s joyport1mode=cd32joy`.
+
+Not there yet: NTSC.
 
 ## Trying it in Amiberry
 
@@ -34,6 +45,7 @@ Not there yet: the CD32 pad's other buttons, and NTSC.
     python3 port/amiga/amiberry.py battle 0 1 2                 # time the battles of these sectors
     python3 port/amiga/amiberry.py play 0                       # title, new game, gate, tunnel, next sector, crash; with screenshots
     python3 port/amiga/amiberry.py keys 0                       # pause, throttle, second button, picture shake
+    python3 port/amiga/amiberry.py pad 0                        # is a CD32 pad recognised, and a joystick not taken for one?
     python3 port/amiga/amiberry.py disk 0 your-kickstart-1.3.rom
 
 Only the last needs a system ROM, your own.
@@ -74,6 +86,8 @@ The disk starts, loads and shows the title with Kickstart 1.3 in Amiberry.
 
 Not tested: the sound by ear, a real Amiga, NTSC, and a real joystick in Amiberry: its command line moves no stick in port 2, so the pilot of
 `amiberry.py` sets the stick in memory. The second button was tested through the mouse's right button, which is wired the same way in port 1.
+Amiberry's own CD32 pad is recognised, and costs no speed, but its buttons cannot be pressed from the command line either. They were tested in
+`run68.c`, against a model of the pad made from its description. No real pad has been tried.
 
 ## How it works
 

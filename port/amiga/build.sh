@@ -21,11 +21,12 @@ end=0x$(awk '$3=="bss_end"{print $1}' $o/symbols.txt)
 if [ "$2" = check ]; then
   cc -O2 -w -o $o/run68 port/amiga/run68.c -lm
   mkdir -p $o/journey; $o/capture vyper.img $n $o/journey journey   # it writes a ref.bin of its own
-  # the battle, the title, and a whole game: gate, tunnel, next sector, new game, crash
+  # the battle, the title, a whole game (gate, tunnel, next sector, new game, crash), and the CD32 pad
   $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & a=$!
   TITLE=$o/title_ref.bin $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & t=$!
   JOURNEY=$o/journey/journey.bin $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & g=$!
-  wait $a; wait $t; wait $g
+  PAD=1 $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & p=$!
+  wait $a; wait $t; wait $g; wait $p
 fi
 len=$(( ($(wc -c < $o/vyper.prg) + 511) / 512 * 512 ))
 m68k-elf-as -m68000 --defsym LOAD_AT=0x20000 --defsym LENGTH=$len --defsym TOTAL=$((end - 0x20000 + 512)) -o $o/boot.o port/amiga/boot.s
