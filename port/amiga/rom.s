@@ -18,5 +18,5 @@ start:  move.b  #3,0xbfe201             | take the ROM away from address 0
         jmp     LOAD_AT
         .balign 4
 program:
-        .incbin "flight.prg"
+        .incbin "vyper.prg"
         .org    0x40000

@@ -31,8 +31,8 @@ web: | build
 dos: | build
 	sh port/dos/build.sh
 
-# build/amiga/vyper-test-0.adf, a speed test for the Amiga 500 (needs vyper.img and m68k-elf-binutils).  The disk contains game data.
-amiga: | build
+# build/amiga/vyper-test-0.adf, the flight on an Amiga 500 (needs vyper.img and m68k-elf-binutils).  The disk contains the game.
+amiga: sources | build
 	sh port/amiga/build.sh 0
 
 build:
