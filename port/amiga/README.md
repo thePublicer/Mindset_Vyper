@@ -36,7 +36,7 @@ Any Amiga joystick or two-button pad works. A CD32 pad has everything; the progr
 
 Amiberry can make a CD32 pad of a modern controller: `-s joyport1=joy0 -s joyport1mode=cd32joy`.
 
-Not there yet: NTSC.
+PAL and NTSC machines both work. The program counts the lines of a picture at the start and sets its speed and sound to suit.
 
 ## Trying it in Amiberry
 
@@ -46,11 +46,12 @@ Not there yet: NTSC.
     python3 port/amiga/amiberry.py play 0                       # title, new game, gate, tunnel, next sector, crash; with screenshots
     python3 port/amiga/amiberry.py keys 0                       # pause, throttle, second button, picture shake
     python3 port/amiga/amiberry.py pad 0                        # is a CD32 pad recognised, and a joystick not taken for one?
+    NTSC=1 python3 port/amiga/amiberry.py play 0                # any of these on an NTSC Amiga
     python3 port/amiga/amiberry.py disk 0 your-kickstart-1.3.rom
 
 Only the last needs a system ROM, your own.
 
-## Results (Amiberry 8.6.1: A500, 512 KB, PAL, cycle exact)
+## Results (Amiberry 8.6.1: A500, 512 KB, cycle exact; PAL unless it says NTSC)
 
 All 2,700 pictures of the nine battles are the same as the original's, dot for dot, panel included. `build.sh N check` also compares the
 game's memory after every picture, except what the Amiga keeps in its own form (lists of boxes, the scanner's picture, a few words used
@@ -72,7 +73,9 @@ only for a moment). It does the same, with colours, both pages and the place of 
 The Mindset takes about 100 ms a picture. Sound is included. The slowest pictures are the first, when sprites must be converted, and those
 where a new sound begins in a full scene.
 
-In a game the flight is held to a picture every 100 ms (the original: about 110) and the tunnel to one every 80 ms (about 76). In a flight
+An NTSC Amiga takes the same time for these battles, 83 to 101 ms on average, with the same pictures: its processor is 1% faster.
+
+In a game the flight is held to a picture every 100 ms (the original: about 110) and the tunnel to one every 80 ms (about 76), or on NTSC 75. In a flight
 through the first sector and its tunnel, both kept that pace on average.
 
 Sound was compared with the model of the original's sound chip (`port/csp.h`), which got the same settings at the same moments. Over the
@@ -84,7 +87,7 @@ sound model of the other versions, and within 0.7 dB in each band.
 
 The disk starts, loads and shows the title with Kickstart 1.3 in Amiberry.
 
-Not tested: the sound by ear, a real Amiga, NTSC, and a real joystick in Amiberry: its command line moves no stick in port 2, so the pilot of
+Not tested: the sound by ear, a real Amiga, and a real joystick in Amiberry: its command line moves no stick in port 2, so the pilot of
 `amiberry.py` sets the stick in memory. The second button was tested through the mouse's right button, which is wired the same way in port 1.
 Amiberry's own CD32 pad is recognised, and costs no speed, but its buttons cannot be pressed from the command line either. They were tested in
 `run68.c`, against a model of the pad made from its description. No real pad has been tried.

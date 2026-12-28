@@ -26,7 +26,10 @@ if [ "$2" = check ]; then
   TITLE=$o/title_ref.bin $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & t=$!
   JOURNEY=$o/journey/journey.bin $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & g=$!
   PAD=1 $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & p=$!
-  wait $a; wait $t; wait $g; wait $p
+  # and the title, its music and the pad once more on an NTSC Amiga
+  NTSC=1 TITLE=$o/title_ref.bin $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & nt=$!
+  NTSC=1 PAD=1 $o/run68 $o/vyper.prg $o/symbols.txt $o/ref.bin & np=$!
+  wait $a; wait $t; wait $g; wait $p; wait $nt; wait $np
 fi
 len=$(( ($(wc -c < $o/vyper.prg) + 511) / 512 * 512 ))
 m68k-elf-as -m68000 --defsym LOAD_AT=0x20000 --defsym LENGTH=$len --defsym TOTAL=$((end - 0x20000 + 512)) -o $o/boot.o port/amiga/boot.s

@@ -9,7 +9,6 @@
         .equ    PAGE,200*LINE
         .equ    BOXES,198
         .equ    VIEW,150
-        .equ    TUNNEL_PACE,4
         .equ    CACHE,0x20000           | bytes for sprites in Amiga form
 | custom chips, from a6
         .equ    DMACONR,0x002
@@ -39,9 +38,10 @@
 | sound: BLOCKS stretches of 32 samples a time
         .equ    BLOCKS,5
         .equ    HOLD_LINE,72            | where "paused" is written
+        .equ    VPOSR,0x004
         .equ    POTINP,0x016
         .equ    POTGO,0x034
-        .equ    PERIOD,435              | 8154 samples a second, as often as the Mindset's sound chip goes round its loop
+| Paula's period in flight, 435 on PAL and 439 on NTSC: 8154 samples a second, as often as the Mindset's sound chip goes round its loop
         .equ    MASKED,0x1000           | the noise with some bits only, 16 times 2048 bytes
         .equ    waves,0x18000           | 65 loudnesses, 256 bytes each; then noise
         .equ    hiss,waves+65*256
@@ -50,7 +50,6 @@
         .equ    TITLE,0x9000            | from title.bin, while the title shows: colours, notes,
         .equ    CREDITS,TITLE+2048      | one bit plane,
         .equ    PICTURE,CREDITS+8000    | and four, in the memory of the loops
-        .equ    MUSIC_PERIOD,359        | the sound chip's loop is shorter for music
         .equ    HISS,4096               | (each_buffer counts on 4096)
 | the game's tables of boxes, from wall_left
         .equ    W_Z,G_wall_z-G_wall_left
@@ -85,6 +84,7 @@ _start: lea     0xdff000,%a6
 1:      clr.l   (%a0)+
         subq.l  #1,%d0
         bpl.s   1b
+        bsr     which_tv
         move.l  #zero_divide,0x14
         move.l  #each_field,0x6c
         move.l  #each_buffer,0x70
@@ -136,6 +136,34 @@ _start: lea     0xdff000,%a6
         beq.s   1f
         move.w  #1,G_restart_request(%a4) | the game's own way to begin again
 1:      jra     main_loop
+
+| PAL or NTSC?  A PAL picture has 312 lines, an NTSC one 262.  Everything that counts fields or samples takes its number from rates.
+which_tv:
+        lea     rates_pal,%a0
+1:      bsr.s   beam                    | wait for the last lines of a picture, and see how far they go
+        cmp.w   #256,%d0
+        bcs.s   1b
+2:      move.w  %d0,%d1
+        bsr.s   beam
+        cmp.w   #256,%d0
+        bcc.s   2b
+        cmp.w   #290,%d1
+        bcc.s   3f
+        lea     rates_ntsc,%a0
+3:      lea     rates,%a1
+        moveq   #(rates_end-rates)/2-1,%d0
+1:      move.w  (%a0)+,(%a1)+
+        dbra    %d0,1b
+        rts
+beam:   move.l  VPOSR(%a6),%d0
+        lsr.l   #8,%d0
+        and.w   #0x1ff,%d0
+        rts
+|               flight tunnel sound credits extra period music last-line millis tenth
+rates_pal:  .word 5,    4,4,  5,    150,  6,    435,   359,  0x138,    3547
+            .long 70938
+rates_ntsc: .word 6,    4,5,  6,    180,  0x7fff, 439, 362,  0x105,    3580
+            .long 71591
 
 | A division by zero looks like any other overflow: the V flag is set.
 zero_divide:
@@ -194,7 +222,7 @@ picture_done:
         bls.s   1f
         move.l  %d0,slowest
         move.w  number,slow_one
-1:      cmp.l   #70938,%d0              | a tenth of a second, PAL
+1:      cmp.l   rate_tenth,%d0          | a tenth of a second
         bls.s   1f
         addq.w  #1,late
 1:      move.w  number,%d2
@@ -296,7 +324,7 @@ your_turn:
 arrived:
 go_on:  movem.l (%sp)+,%d0-%d6/%a1
         rts
-| At frame_begin: show the picture.  The Mindset manages about ten a second, so wait until five fields of 1/50 s have passed.
+| At frame_begin: show the picture.  The Mindset manages about ten a second, so wait until a tenth of a second has passed: five fields, or six on NTSC.
 | Nothing is shown when the game would not show it either: on the way into the tunnel and at the very end of a death.
 present:
         tst.w   flying
@@ -310,7 +338,8 @@ present:
         bsr     show_drawn
 2:      tst.w   flying
         bmi.s   3f                      | a journey, for run68.c, does not wait and has its own stick
-1:      cmp.w   #5,fields
+1:      move.w  fields,%d0
+        cmp.w   rate_flight,%d0
         blt.s   1b
         clr.w   fields
         bsr     take_stick
@@ -354,7 +383,7 @@ vblank: move.w  field_now,%d0
 1:      cmp.w   field_now,%d0
         beq.s   1b
         rts
-| 50 times a second.  In flight the game's sound engine runs every fifth time, whatever the pictures do.
+| 50 times a second, 60 on NTSC.  In flight the game's sound engine runs ten times a second, whatever the pictures do.
 each_field:
         movem.l %d0-%d7/%a0-%a6,-(%sp)
         lea     0xdff000,%a6
@@ -370,7 +399,7 @@ each_field:
         bne.s   1f
         subq.w  #1,sound_wait
         bgt.s   1f
-        move.w  #5,sound_wait
+        move.w  rate_sound,sound_wait
         lea     game_memory,%a4
         lea     0x7fff(%a4),%a5
         addq.l  #1,%a5
@@ -388,7 +417,7 @@ move_picture:
         moveq   #0,%d0
         move.b  place,%d0
         cmp.b   placed,%d0
-        beq.s   9f
+        beq     9f
         move.b  %d0,placed
         move.w  %d0,%d1
         lsr.w   #4,%d1
@@ -416,6 +445,10 @@ move_picture:
         move.b  %d2,2(%a0)
         move.w  #0xf4,%d2
         add.w   %d1,%d2
+        cmp.w   rate_bottom,%d2         | an end below the last line would never come
+        bls.s   1f
+        move.w  rate_bottom,%d2
+1:
         move.b  %d2,6(%a0)
         moveq   #15,%d2                 | up to 15 dots by delay, the rest by fetching earlier
         and.w   %d0,%d2
@@ -474,7 +507,7 @@ fire:   btst    #6,0xbfe001             | mouse, then stick; Z set when pressed
         beq.s   1f
         btst    #7,0xbfe001
 1:      rts
-| time in d0: 709379 a second on a PAL Amiga, counting down
+| time in d0: 709379 a second on a PAL Amiga, 715909 on an NTSC one, counting down
 clock:  move.b  0xbfd600,%d1
         move.b  0xbfd500,%d2
         move.b  0xbfd400,%d3
@@ -1084,8 +1117,12 @@ waiting:
         tst.w   flying
         ble.s   1f
         bsr     vblank
-3:      cmp.w   #TUNNEL_PACE,fields
+3:      move.w  fields,%d0
+        cmp.w   rate_tunnel,%d0
         blt.s   3b
+        move.l  rate_tunnel,%d0         | the original needs four and a half NTSC fields: four and five in turn
+        swap    %d0
+        move.l  %d0,rate_tunnel
         clr.w   fields
 1:      move.w  mode,-(%sp)
         bsr     turn
@@ -1101,7 +1138,8 @@ waiting:
 2:      tst.w   flying                  | only a wait of one field: five of ours are as long as six of the Mindset's
         ble.s   4f
         addq.w  #1,sixth
-        cmp.w   #6,sixth
+        move.w  sixth,%d0
+        cmp.w   rate_extra,%d0
         blt.s   1f
         clr.w   sixth
         bra.s   4f
@@ -2132,7 +2170,8 @@ sound_start:
         move.l  %d0,playing
         move.l  %d0,AUD0(%a6)
         move.l  %d0,AUD0+16(%a6)
-        move.l  #BLOCKS*16*0x10000+PERIOD,%d0
+        move.l  #BLOCKS*16*0x10000,%d0
+        move.w  rate_period,%d0
         move.l  %d0,AUD0+4(%a6)
         move.l  %d0,AUD0+20(%a6)
         moveq   #64,%d0
@@ -2235,7 +2274,8 @@ title:
 1:      bsr     vblank
         bsr     pressed
         beq.s   2f
-        cmp.w   #150,fields
+        move.w  fields,%d0
+        cmp.w   rate_credits,%d0
         blt.s   1b
 2:      bsr     vblank
         move.w  #0x4200,title_depth
@@ -2270,7 +2310,7 @@ title:
         move.b  12(%a1),VOLUME+2(%a1)
         move.w  TITLE+32,beat_left
         move.w  #1,music
-        move.w  #MUSIC_PERIOD,%d0
+        move.w  rate_music,%d0
         move.w  %d0,AUD0+6(%a6)
         move.w  %d0,AUD0+22(%a6)
         move.w  #0x8080,INTENA(%a6)
@@ -2296,7 +2336,7 @@ music_on:
         moveq   #BLOCKS*16-1,%d0
 1:      clr.l   (%a0)+
         dbra    %d0,1b
-        move.w  #PERIOD,%d0
+        move.w  rate_period,%d0
         move.w  %d0,AUD0+6(%a6)
         move.w  %d0,AUD0+22(%a6)
         move.w  #0x8080,INTENA(%a6)
@@ -2696,7 +2736,7 @@ ready:  move.w  %d6,hum_voice
         move.w  (%a0,%d2.w),%d0
         move.w  %d0,AUD0+36(%a6)
         move.w  %d0,AUD0+52(%a6)
-        move.w  #PERIOD,%d0
+        move.w  rate_period,%d0
         move.w  %d0,AUD0+38(%a6)
         move.w  %d0,AUD0+54(%a6)
         bra     4b
@@ -3233,7 +3273,7 @@ decimal:                                | d0.w
         bra.s   letter
 millis:                            | d0.w, a quarter of the ticks: a tenth of a millisecond is 17.735 of them
         mulu    #200,%d0
-        divu    #3547,%d0
+        divu    rate_millis,%d0
         and.l   #0xffff,%d0
         divu    #10,%d0
         move.l  %d0,-(%sp)
@@ -3406,6 +3446,18 @@ under_text: .space 8*LINE
 key_char: .space 2
         .globl  key_char,stick,front,cop_colours
 sixth:  .space  2
+rates:
+rate_flight: .space 2
+rate_tunnel: .space 4                   | this time, next time
+rate_sound: .space 2
+rate_credits: .space 2
+rate_extra: .space 2
+rate_period: .space 2
+rate_music: .space 2
+rate_bottom: .space 2
+rate_millis: .space 2
+rate_tenth: .space 4
+rates_end:
 edges:  .space  3*(6+2*2*150)+6
         .balign 4
 buffers: .space BLOCKS*64

@@ -5,6 +5,7 @@
  * PRESS=1 or 2 with it: only ends the title with fire or the mouse button, and says what comes next.
  * JOURNEY=journey.bin: compares a whole game (gate, tunnel, next sector, new game, crash) instead.  GO=n goes on past n differences, SAY=1 tells more.
  * PAD=1: tries every button of a CD32 pad, and then a stick, instead.
+ * NTSC=1: with any of these, an NTSC Amiga.
  * FLY=n: afterwards flies freely for n fields.
  * symbols: output of m68k-elf-nm.  This knows the 68000 instructions and the blitter modes the program uses, not a whole Amiga. */
 #include <stdio.h>
@@ -55,8 +56,10 @@ static void pad_load(void){if(pin5())bits=(~held&0x7f)<<2|2;}
 static int fire_line(void){return ddr&128?pra>>7&1:!(held&32);}
 static int pin9(void){pad_load();return pad?bits>>8&1:!(held&64);}
 static void pad_wire(u32 a,u32 v){int was=fire_line();pad_load();if(a==0xbfe001)pra=v;else if(a==0xbfe201)ddr=v;else potgo=v;if(!pin5()&&!was&&fire_line())bits=bits<<1&0x1ff;}
+/* NTSC=1: 60 fields a second instead of 50, and a slightly faster clock */
+static long FIELD=13000;static double CLOCK=3546895;
 static u32 rd(u32 a,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0x80000){u32 v=0;for(int i=0;i<n;i++)v=v<<8|M[a+i];return v;}
-  if(a>=0xdff000&&a<0xdff200){a&=0x1ff;if(a==2)return 0;if(a==0x16)return n==2?pin9()<<14:pin9()<<6;if(a==0xc)return joy;if(a==0x1e)return 0x20;if(a==0x1f)return 0x20;return 0;}
+  if(a>=0xdff000&&a<0xdff200){a&=0x1ff;if(a==2)return 0;if(a==4&&n==4){int y=count%FIELD*(FIELD<13000?262:312)/FIELD;return (y&0x1ff)<<8;}if(a==0x16)return n==2?pin9()<<14:pin9()<<6;if(a==0xc)return joy;if(a==0x1e)return 0x20;if(a==0x1f)return 0x20;return 0;}
   if(a==0xbfe201)return ddr;if(a==0xbfe001&&(held||ddr&128))return 0x7f|fire_line()<<7;
   if(a>=0xbfd000&&a<0xbfe002){if(a==0xbfd600)return timer>>16&255;if(a==0xbfd500)return timer>>8&255;if(a==0xbfd400)return timer&255;return a==0xbfe001&&button?button==2?0xbf:0x7f:0xff;}
   if(a==0xbfed01)return key?8:0;if(a==0xbfec01){int k=key;key=0;return k;}if(a==0xbfee01)return 0;
@@ -75,7 +78,7 @@ static void head(FILE*f,int rate,long n){u32 h[11]={0x46464952,36+n,0x45564157,0
 static void fft(double*a,double*b,int n){for(int i=1,j=0;i<n;i++){int k=n>>1;for(;j&k;k>>=1)j^=k;j^=k;if(i<j){double t=a[i];a[i]=a[j];a[j]=t;t=b[i];b[i]=b[j];b[j]=t;}}
   for(int l=2;l<=n;l*=2)for(int k=0;k<l/2;k++){double w=-2*M_PI*k/l,c=cos(w),s=sin(w);for(int i=k;i<n;i+=l){double x=a[i+l/2]*c-b[i+l/2]*s,y=a[i+l/2]*s+b[i+l/2]*c;a[i+l/2]=a[i]-x;b[i+l/2]=b[i]-y;a[i]+=x;b[i]+=y;}}}
 static const double EDGE[6]={40,250,700,1500,2500,3500};
-static double hear(int k,double t,double*e){double F=k?48000:3546895./K[0xa6/2];int n=k?8192:1024;static double a[8192],b[8192];double w=n/F,best=0,at=0;long o=(t-w/2)*F;
+static double hear(int k,double t,double*e){double F=k?48000:CLOCK/K[0xa6/2];int n=k?8192:1024;static double a[8192],b[8192];double w=n/F,best=0,at=0;long o=(t-w/2)*F;
   for(int i=0;i<n;i++){long q=o+i;a[i]=q>=0&&q<np[k]?pcm[k][q]*(1-cos(2*M_PI*i/n)):0;b[i]=0;}fft(a,b,n);
   for(int i=2;i<n/2;i++){double f=i*F/n,p=(a[i]*a[i]+b[i]*b[i])/n/n;for(int j=0;j<5;j++)if(f>=EDGE[j]&&f<EDGE[j+1])e[j]+=p;if(p>best&&f<3500)best=p,at=f;}return at;}
 /* loudness in each band, model and Amiga, from one time to another; the model has the original's output filter, the Amiga's is in the machine */
@@ -142,8 +145,8 @@ static void interrupts(void){tick++;if(!(intena&0x4000))return;
   if(tick>=next4&&level<4&&intena&0x80){next4=tick+13000; /* the buffer set last begins to play */
     aud=K[0xa0/2]<<16|K[0xa2/2];int n=K[0xa4/2]*2;static u32 hv;if(!hv)hv=S("hum_volume");u32 loop=K[0xc0/2]<<16|K[0xc2/2];
     for(int i=0;i<n;i++){double v=(s8)M[aud+i]/128.*K[0xa8/2]/64;if(dmacon&4){v+=(s8)M[loop+hum_at]/128.*mw(hv)/64;if(++hum_at>=K[0xc4/2]*2)hum_at=0;}put(0,v);}
-    static double due;due+=n*48000./(3546895./K[0xa6/2]);for(;due>=1;due--)put(1,csp_sample());interrupt(4,0x70);}
-  else if(tick>=next3&&level<3&&intena&0x20){next3=tick+13000;interrupt(3,0x6c);}}
+    static double due;due+=n*48000./(CLOCK/K[0xa6/2]);for(;due>=1;due--)put(1,csp_sample());interrupt(4,0x70);}
+  else if(tick>=next3&&level<3&&intena&0x20){next3=tick+FIELD;interrupt(3,0x6c);}}
 static void sound_write(void){u8 g[26];for(int i=0;i<26;i++)g[i]=M[(A[0]+i)^1];csp_write(D[3],g);}
 static int cmp(const void*a,const void*b){long x=hot[*(int*)a],y=hot[*(int*)b];return x<y?1:x>y?-1:0;}
 /* what the copper list at a shows, 320 x 200 */
@@ -154,8 +157,8 @@ static int tv(int c){int o=0;for(int k=0;k<3;k++)o=o<<4|(c>>3*k&7)<<1|(c>>3*k+2&
 /* the title, against what the original showed and played */
 static void title(const char*file){static u8 want[2][64000],d[64000];u16 col[32],pal[16];FILE*f=fopen(file,"rb");if(!f)stop("no title_ref.bin");fread(want,1,sizeof want,f);fread(pal,2,16,f);
   int press=getenv("PRESS")?atoi(getenv("PRESS")):0;u32 on=S("music_on"),main_=S("main_loop"),sw=S("sound_write"),halt=S("halted"),cop=S("title_copper");int bad=0;
-  while(tick<13000*120){interrupts();step();}shown(cop,d,col);for(int i=0;i<64000;i++)bad+=d[i]*4!=want[0][i];bad+=col[0]!=tv(pal[0])||col[1]!=tv(pal[4]);
-  while(PC!=on){interrupts();step();}long secs=tick/13000;shown(cop,d,col);int bad2=0;for(int i=0;i<64000;i++)bad2+=d[i]!=want[1][i];for(int i=0;i<16;i++)bad2+=col[i]!=tv(pal[i]);
+  while(tick<FIELD*120){interrupts();step();}shown(cop,d,col);for(int i=0;i<64000;i++)bad+=d[i]*4!=want[0][i];bad+=col[0]!=tv(pal[0])||col[1]!=tv(pal[4]);
+  while(PC!=on){interrupts();step();}long secs=tick/FIELD;shown(cop,d,col);int bad2=0;for(int i=0;i<64000;i++)bad2+=d[i]!=want[1][i];for(int i=0;i<16;i++)bad2+=col[i]!=tv(pal[i]);
   printf("title: credits %d dots wrong, picture after %ld fields %d dots or colours wrong\n",bad,secs,bad2);
   if(press){for(int i=0;i<3;i++){button=i==1?press:0;for(long t=tick+40000;tick<t&&PC!=main_;){interrupts();step();}}while(PC!=main_){interrupts();step();}
     printf("title: %s: %s\n",press==2?"mouse button":"fire",mw(S("flying"))?"flight":"battle test");exit(0);}
@@ -167,7 +170,7 @@ static void title(const char*file){static u8 want[2][64000],d[64000];u16 col[32]
   /* the code of a key going up must do nothing; the space bar going down (bits upside down, that one last) ends the title */
   key=0x7e;for(long t=tick+40000;tick<t;){interrupts();step();}if(key||!M[S("music")+1])stop("a key going up");
   np[0]=np[1]=0;key=0x7f;while(PC!=main_){interrupts();step();}csp_init();
-  for(long t=tick+13000L*400;tick<t;){button=tick/13000%7<3;interrupts();if(PC==sw)sound_write();step();if(PC==halt)stop("the program gave up");}
+  for(long t=tick+FIELD*400;tick<t;){button=tick/FIELD%7<3;interrupts();if(PC==sw)sound_write();step();if(PC==halt)stop("the program gave up");}
   compare("flight",1,np[1]/48000.-.2);exit(bad||bad2);}
 /* JOURNEY=journey.bin: from the battle's sector through the gate and the tunnel into the next one, a new game, a death, and so on, beside the
  * original's record of the same journey (capture.c says what is in it).  Everything is compared wherever the original waited for the display. */
@@ -190,7 +193,7 @@ static void journey(const char*file){static u8 im[HIGH-LOW+32000];FILE*f=fopen(f
   printf("journey: %ld events, %ld wrong; %ld pictures of the tunnel, %ld instructions each, most %ld\n",n,bads,tunnels,tunnel/(tunnels?tunnels:1),slow);exit(bads!=0);}
 /* PAD=1: plays with a CD32 pad and then with a stick, and says whether each button does what it should */
 static int wrongs;static void says(const char*what,int right){printf("%s: %s\n",what,right?"right":"WRONG");wrongs+=!right;}
-static int run_until(u32 a,int n,int want,int fields){for(long t=tick+13000L*fields;tick<t;){if((int)rd(a,n)==want)return 1;interrupts();step();}return 0;}
+static int run_until(u32 a,int n,int want,int fields){for(long t=tick+FIELD*fields;tick<t;){if((int)rd(a,n)==want)return 1;interrupts();step();}return 0;}
 static void run_fields(int n){run_until(LOAD,1,-1,n);}
 static void pads(void){u32 key=S("key_char"),st=S("stick"),paused=S("paused"),seen=S("pad_seen"),fly=S("flying"),halt=S("halted");
   struct{int bit,code;const char*name;}K3[]={{8,0x20,"green: laser or missile"},{16,0x0d,"yellow: scanner"},{2,0x70,"left shoulder: crosshair"}};
@@ -204,7 +207,7 @@ static void pads(void){u32 key=S("key_char"),st=S("stick"),paused=S("paused"),se
   pad=0;run_fields(5);says("the pad is gone",rd(seen,2)==0);
   int quiet=1;for(int i=0;i<4;i++){held=i*32;for(int k=0;k<140;k++){run_fields(1);if(rd(seen,2)||rd(paused,2)||rd(key,2))quiet=0;}if((rd(st,2)&0x30)!=(~held>>1&0x10|~held>>1&0x20))quiet=0;}
   says("a stick, both buttons, is no pad",quiet);if(PC==halt)stop("the program gave up");exit(wrongs!=0);}
-int main(int c,char**v){if(c<4)return 1;FILE*f=fopen(v[1],"rb");fread(M+LOAD,1,sizeof M-LOAD,f);fclose(f);f=fopen(v[2],"r");char t;while(nsym<6000&&fscanf(f,"%x %c %39s",&sym[nsym].a,&t,sym[nsym].n)==3)if(t!='a')nsym++;else if(!strncmp(sym[nsym].n,"G_",2)){var[nvar].a=sym[nsym].a;strcpy(var[nvar++].n,sym[nsym].n+2);}fclose(f);
+int main(int c,char**v){if(getenv("NTSC"))FIELD=10930,CLOCK=3579545;if(c<4)return 1;FILE*f=fopen(v[1],"rb");fread(M+LOAD,1,sizeof M-LOAD,f);fclose(f);f=fopen(v[2],"r");char t;while(nsym<6000&&fscanf(f,"%x %c %39s",&sym[nsym].a,&t,sym[nsym].n)==3)if(t!='a')nsym++;else if(!strncmp(sym[nsym].n,"G_",2)){var[nvar].a=sym[nsym].a;strcpy(var[nvar++].n,sym[nsym].n+2);}fclose(f);
   f=fopen(v[3],"rb");int from=c>4?atoi(v[4]):-1;static u8 ref[HIGH-LOW],page[16000];u32 chk=S("checked"),halt=S("halted"),res=S("results");gm=S("game_memory");u32 rq=0,rq2=0;for(int i=0;i<nvar;i++){if(!strcmp(var[i].n,"sound_request"))rq=var[i].a;if(!strcmp(var[i].n,"sound_request_hi"))rq2=var[i].a;}u32 num=S("number"),pg=S("page");
   u32 sw=S("sound_write"),st=S("sound_tick");int sounds=!!getenv("SOUNDS");for(int k=0;k<2;k++)pcm[k]=calloc(3000000,4);static double begin[30];
 csp_init();if(getenv("WAV"))for(int k=0;k<2;k++){char p[400];snprintf(p,400,"%s/%s.wav",getenv("WAV"),k?"model":"amiga");wav[k]=fopen(p,"wb");}else wav[0]=wav[1]=fopen("/dev/null","wb");for(int k=0;k<2;k++)fseek(wav[k],44,0);
@@ -219,10 +222,10 @@ csp_init();if(getenv("WAV"))for(int k=0;k<2;k++){char p[400];snprintf(p,400,"%s/
     if(trace){static char*lab[0x80000];static int r;if(!r){r=1;for(int i=0;i<nsym;i++)lab[sym[i].a&0x7ffff]=sym[i].n;}if(lab[PC])printf("%s ax %04x cx %04x dx %04x bx %04x si %04x di %04x bp %04x\n",lab[PC],D[0]&0xffff,D[1]&0xffff,D[2]&0xffff,D[3]&0xffff,D[4]&0xffff,D[5]&0xffff,D[6]&0xffff);}
     if(PC==halt)stop("the program gave up");
     /* FLY=n: then press fire and fly freely for n fields, turning and shooting; the sound engine now runs at every fifth field */
-    static long fly,flown;static double from;if(PC==res&&!fly&&getenv("FLY")){fly=tick+13000L*atoi(getenv("FLY"));from=np[1]/48000.;}
-    if(fly){long f=(fly-tick)/13000;button=tick<flown||f%7<3;if(!flown)flown=tick+40000;joy=f/60%4==1?0x0003:f/60%4==3?0x0300:0;
+    static long fly,flown;static double from;if(PC==res&&!fly&&getenv("FLY")){fly=tick+FIELD*atoi(getenv("FLY"));from=np[1]/48000.;}
+    if(fly){long f=(fly-tick)/FIELD;button=tick<flown||f%7<3;if(!flown)flown=tick+40000;joy=f/60%4==1?0x0003:f/60%4==3?0x0300:0;
       if(tick>=fly){compare("flight",from+.5,np[1]/48000.-.2);printf("flown to the end; sounds asked for %d times\n",asked);return 0;}step();if(PC==sw)asked++;if(PC==halt)stop("the program gave up");continue;}
-    if(PC==res){head(wav[0],3546895/K[0xa6/2],wn[0]);head(wav[1],48000,wn[1]);compare("sound",.2,np[1]/48000.-.2);if(sounds)for(int i=0;i<23;i++){char q[20];snprintf(q,20,"sound %d",i+1);compare(q,begin[i],begin[i+1]?begin[i+1]:np[1]/48000.);}
+    if(PC==res){head(wav[0],(long)CLOCK/K[0xa6/2],wn[0]);head(wav[1],48000,wn[1]);compare("sound",.2,np[1]/48000.-.2);if(sounds)for(int i=0;i<23;i++){char q[20];snprintf(q,20,"sound %d",i+1);compare(q,begin[i],begin[i+1]?begin[i+1]:np[1]/48000.);}
       fclose(wav[0]);if(wav[1]!=wav[0])fclose(wav[1]);
       printf("%d pictures all right; %ld instructions a picture, most %ld; %ld blits, %ld words; cache started over %d times; wrong sums %d\n",pictures,count/pictures,most,blits/pictures,blit_words/pictures,rd(S("cache_turns"),2),rd(S("wrong"),2));
       if(getenv("HOT")){static int k[6000];for(int i=0;i<nsym;i++)k[i]=i;qsort(k,nsym,sizeof*k,cmp);for(int i=0;i<atoi(getenv("HOT"));i++)printf("%7ld %s\n",hot[k[i]]/pictures,sym[k[i]].n);}return 0;}

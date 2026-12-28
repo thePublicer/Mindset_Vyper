@@ -80,7 +80,7 @@ lost for that moment. So far it has only run in DOSBox-X, not on a real PC.
 
 ### Amiga 500 prototype
 
-The whole game for a stock Amiga 500 (68000, 512 KB, PAL), with title, sound and music. There is no download, because the finished disk
+The whole game for a stock Amiga 500 (68000, 512 KB, PAL or NTSC), with title, sound and music. There is no download, because the finished disk
 contains the game. Build your own from your `vyper.img`; on a Mac:
 
     brew install m68k-elf-binutils

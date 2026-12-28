@@ -7,7 +7,7 @@
     python3 port/amiga/amiberry.py keys N         pause, throttle and the second button, shaking
     python3 port/amiga/amiberry.py disk N KICK    start the disk with your own Kickstart 1.3 ROM
 
-A plain A500: 68000, 512 KB, PAL.  Amiberry gets settings of its own in build/amiga/amiberry, so yours stay as they are.
+NTSC=1 before any of these takes an NTSC Amiga.  A plain A500: 68000, 512 KB, else PAL.  Amiberry gets settings of its own in build/amiga/amiberry, so yours stay as they are.
 AMIBERRY=path names the program when it is not in /Applications or on the PATH."""
 import fcntl, os, re, shutil, socket, subprocess, sys, time
 
@@ -26,19 +26,21 @@ cpu_cycle_exact=true
 blitter_cycle_exact=true
 cycle_exact=true
 immediate_blits=false
-ntsc=false
+ntsc=NTSC
 floppy_speed=100
 joyport0=mouse
 joyport1=none
 sound_output=none
 warp=true
 """
+NTSC = bool(os.environ.get("NTSC"))
+CONFIG = CONFIG.replace("NTSC", "true" if NTSC else "false")
 DGROUP = 0xa280                         # where game_memory begins in the Mindset's memory
 
 
 class Machine:
     def __init__(self, sector, name, rom=None, disk=None, port2=None, **pokes):
-        self.dir = os.path.join(BUILD, "amiberry", f"{name}{sector}")
+        self.dir = os.path.join(BUILD, "amiberry", f"{name}{sector}" + ("ntsc" if NTSC else ""))
         os.makedirs(self.dir, exist_ok=True)
         built = os.path.join(BUILD, f"s{sector}")
         self.names = {}
@@ -144,7 +146,7 @@ def battle(sector):
         m.until(lambda: 0 < m.read("count") < 0x8000 and m.read("number") == m.read("count"), 120, "battle")
         time.sleep(0.3)
         n = m.read("count")
-        ms = lambda ticks: ticks / 709.379
+        ms = lambda ticks: ticks / (715.909 if NTSC else 709.379)
         print(f"sector {sector}: {n} pictures, {m.read('wrong')} wrong, average {ms(m.read('ticks', 4)) / n:.1f} ms, "
               f"slowest {ms(m.read('slowest', 4)):.1f} ms, {m.read('late')} over 100 ms", flush=True)
 
@@ -161,7 +163,7 @@ def play(sector):
 
         m("SET_BREAKPOINT", hex(m.at("music_on")))
         m.until(stopped, 30, "title")
-        print(f"title after {m.read('field_now') / 50:.1f} s")
+        print(f"title after {m.read('field_now') / (60 if NTSC else 50):.1f} s")
         m("CLEAR_BREAKPOINT", "ALL")
         m("DEBUG_CONTINUE")
         time.sleep(0.5)
@@ -195,7 +197,7 @@ def play(sector):
                 if part:
                     p = places[part]
                     if p:
-                        print(f"{part}: {len(p)} pictures, {sum(p) / len(p):.1f} fields each, most {max(p)}, {sum(x > 5 for x in p)} over 5", flush=True)
+                        print(f"{part}: {len(p)} pictures, {sum(p) / len(p):.1f} fields each, most {max(p)}, {sum(x > 5 + NTSC for x in p)} over {5 + NTSC}", flush=True)
                 part = name
                 places[part] = []
                 shot(name.replace(" ", ""))
