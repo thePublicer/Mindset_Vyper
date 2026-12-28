@@ -60,6 +60,26 @@ The first time, drop `vyper.img` on the window or press Return to choose it. The
 | Mute, picture (TV, composite TV, monitor), speed | M, C, - and = | |
 | Full screen, open another disk | F or F11, O (browser: F, and a button) | |
 
+### DOS prototype
+
+Download `VyperDOS.zip` from [Releases](https://github.com/thePublicer/Mindset_Vyper/releases), or build it: `make dos` writes `build/dos/VYPER.COM`, for a DOS PC with a 386 or better, VGA and about 250 KB of free memory. Put it in a folder with your
+`VYPER.IMG` and run `VYPER`. Here the game's own code runs directly on the PC's processor; `port/dos/` only loads it, moves it to free
+memory and stands in for the Mindset's graphics and input calls. It is limited to about 10 pictures a second, like the original.
+`port/dos/check.c` compares every drawing call with the desktop player.
+
+Sound and the title music play on a Sound Blaster (it needs the usual `SET BLASTER=A220 I7 D1` line) or, without one, on an AdLib. The
+Sound Blaster version follows the desktop player closely; on the AdLib the music is right and the noise effects are similar. `VYPER /A`
+chooses the AdLib, `/Q` turns sound off (a slow 386 runs the game faster that way) and `/N` skips the title. `port/dos/soundcheck.c` compares the
+sound with the desktop player.
+
+Keys are as above, with Tab for pause; F10 returns to DOS. An analogue joystick on the game port is used if one is connected (leave it
+centred while the program starts): button 1 fires, 2 is the throttle, and on a four-button pad 3 changes weapon and 4 is the scanner.
+`/J` ignores it. The cheats below work too, and say on the screen what they did. The picture shakes
+as on the Mindset when you are hit, crash or scrape a tunnel wall; VGA has no room around the picture, so the edge that moves off is
+lost for that moment. So far it has only run in DOSBox-X, not on a real PC.
+
+### Cheats
+
 Cheats are off until you turn them on:
 
 | Cheat | Key |
@@ -70,7 +90,7 @@ Cheats are off until you turn them on:
 | Destroy all 16 targets: opens the gate, or wins in sector 9 | G |
 | Next / previous sector | N / B |
 
-They work by stepping past a few places in the running game (`port/machine.h`); the disk is never changed.
+They work by stepping past a few places in the running game (`port/machine.h`, and `port/dos/extras.h` for DOS); the disk is never changed.
 
 Speed is set to match two facts measured on real machines (in Mindset_Rust's `docs/ACCURACY.md`): the title music's beat, and about
 10 pictures a second in flight. It is an estimate in between. Sound is a model of the sound processor, not an exact
@@ -93,7 +113,7 @@ enemies' number and speed, and the tunnels cannot be edited; the game makes up t
 ## Composite picture
 
 The game draws many walls in stripes one dot wide, and asks the machine for a steady colour signal when it is on a TV. Through the composite plug, a
-TV takes such stripes for colour, so they become one solid colour that is not in the palette. The players show this as *composite TV*, with the
+TV takes such stripes for colour, so they become one solid colour that is not in the palette. The players (not the DOS version) show this as *composite TV*, with the
 sums of [Mindset_Rust](https://github.com/thePublicer/Mindset_Rust)'s `composite.rs`. It is a model of a plain NTSC TV; hues on a real set may differ.
 
 ## Where things are
@@ -107,7 +127,7 @@ sums of [Mindset_Rust](https://github.com/thePublicer/Mindset_Rust)'s `composite
 | `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
 | `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
 | `assets/screens` | pictures made by running the disk in `tools/vyrun.c` |
-| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor |
+| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor, `dos/` the DOS version |
 | `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
 
     make            # assemble, rebuild the disk, compare
