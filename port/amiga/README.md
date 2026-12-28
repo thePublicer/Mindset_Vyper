@@ -10,7 +10,7 @@ the ending, "mission failed", and sound and music throughout. It is a prototype:
 It needs your own `vyper.img`. What it writes to `build/amiga/` contains the game, so keep it to yourself. `vyper-test-0.adf` is a disk that
 starts by itself. The sector number is for the battle test only; a new game begins in the first sector.
 
-Use a joystick in port 2. On the title, fire or any key starts a new game. The left mouse button starts the speed test instead: it repeats
+Use a joystick in port 2. Its second button, if it has one, is the throttle: hold it, then up is faster and down slower. On the title, fire or any key starts a new game. The left mouse button starts the speed test instead: it repeats
 a recorded battle of 300 pictures and shows how long they took. After it, press fire to fly on from there.
 
 | Key | |
@@ -19,8 +19,13 @@ a recorded battle of 300 pictures and shows how long they took. After it, press 
 | Space | laser or missile |
 | Return | scanner |
 | P | crosshair |
+| X or Shift | the throttle, for sticks with one button |
+| Tab | pause; any key or fire goes on |
 
-Not there yet: the picture shake, the stick's second button and throttle, pause, and NTSC.
+Any Amiga joystick or two-button pad works. A CD32 pad is read as a two-button one: its other buttons do nothing yet. In Amiberry a modern
+controller can stand in for the joystick.
+
+Not there yet: the CD32 pad's other buttons, and NTSC.
 
 ## Trying it in Amiberry
 
@@ -28,6 +33,7 @@ Not there yet: the picture shake, the stick's second button and throttle, pause,
 
     python3 port/amiga/amiberry.py battle 0 1 2                 # time the battles of these sectors
     python3 port/amiga/amiberry.py play 0                       # title, new game, gate, tunnel, next sector, crash; with screenshots
+    python3 port/amiga/amiberry.py keys 0                       # pause, throttle, second button, picture shake
     python3 port/amiga/amiberry.py disk 0 your-kickstart-1.3.rom
 
 Only the last needs a system ROM, your own.
@@ -36,20 +42,20 @@ Only the last needs a system ROM, your own.
 
 All 2,700 pictures of the nine battles are the same as the original's, dot for dot, panel included. `build.sh N check` also compares the
 game's memory after every picture, except what the Amiga keeps in its own form (lists of boxes, the scanner's picture, a few words used
-only for a moment). It does the same, with colours and both pages, for a whole game from each sector: gate, tunnel, next sector, new game, crash
+only for a moment). It does the same, with colours, both pages and the place of the shaken picture, for a whole game from each sector: gate, tunnel, next sector, new game, crash
 (from sector 8: the ending). In the nine games, 10,151 places in all, nothing differs.
 
 | Battle, sector | Average ms | Slowest ms | Pictures over 100 ms (of 300) |
 |---|---|---|---|
-| 0 | 85.9 | 156.0 | 68 |
-| 1 | 85.3 | 167.3 | 52 |
-| 2 | 83.3 | 172.8 | 48 |
-| 3 | 85.9 | 192.7 | 50 |
-| 4 | 92.8 | 168.9 | 69 |
-| 5 | 94.3 | 175.3 | 75 |
-| 6 | 90.9 | 164.5 | 70 |
-| 7 | 90.6 | 186.2 | 63 |
-| 8 | 100.9 | 190.1 | 111 |
+| 0 | 85.8 | 151.4 | 77 |
+| 1 | 85.3 | 166.9 | 52 |
+| 2 | 83.4 | 167.1 | 45 |
+| 3 | 86.0 | 194.8 | 51 |
+| 4 | 92.9 | 168.6 | 66 |
+| 5 | 94.5 | 174.9 | 78 |
+| 6 | 91.1 | 166.3 | 71 |
+| 7 | 90.5 | 183.1 | 63 |
+| 8 | 100.9 | 190.5 | 108 |
 
 The Mindset takes about 100 ms a picture. Sound is included. The slowest pictures are the first, when sprites must be converted, and those
 where a new sound begins in a full scene.
@@ -67,7 +73,7 @@ sound model of the other versions, and within 0.7 dB in each band.
 The disk starts, loads and shows the title with Kickstart 1.3 in Amiberry.
 
 Not tested: the sound by ear, a real Amiga, NTSC, and a real joystick in Amiberry: its command line moves no stick in port 2, so the pilot of
-`amiberry.py` sets the stick in memory.
+`amiberry.py` sets the stick in memory. The second button was tested through the mouse's right button, which is wired the same way in port 1.
 
 ## How it works
 
@@ -78,6 +84,7 @@ registers and flags to leave out what nobody reads. The rest is written by hand,
 - Enemies go between the boxes by distance, as in the original.
 - Sprites are converted to bit planes when first needed, with a mask, and kept in 128 KB. The missile's outline is new every time.
 - The original does not check where it draws that outline. Now and then it clears dots in the enemies' pictures; this does too.
+- The picture shakes as on the Mindset, 3.7 dots or 2.7 lines a step. The display chip moves it, so it costs no drawing.
 - The Mindset's sound chip goes round a loop of three voices 8,154 times a second, so that is the sample rate here. An interrupt mixes 160
   samples at a time, the same for left and right. Envelopes, sweeps and wobbles move once in 32 samples, as in the original.
 - Noisy voices that stay the same, such as the engine's hum, are made once, as loops of half a second, and played by the other two channels.

@@ -38,6 +38,9 @@
         .equ    AUD0,0x0a0              | address, length, period, volume; 16 bytes on, the next channel
 | sound: BLOCKS stretches of 32 samples a time
         .equ    BLOCKS,5
+        .equ    HOLD_LINE,72            | where "paused" is written
+        .equ    POTINP,0x016
+        .equ    POTGO,0x034
         .equ    PERIOD,435              | 8154 samples a second, as often as the Mindset's sound chip goes round its loop
         .equ    MASKED,0x1000           | the noise with some bits only, 16 times 2048 bytes
         .equ    waves,0x18000           | 65 loudnesses, 256 bytes each; then noise
@@ -70,6 +73,7 @@ _start: lea     0xdff000,%a6
         move.w  #0x7fff,INTENA(%a6)
         move.w  #0x7fff,INTREQ(%a6)
         move.w  #0x7fff,DMACON(%a6)
+        move.w  #0xff00,POTGO(%a6)      | the stick's second button can pull its line down
         lea     0x7fffc,%sp
         lea     bss,%a0
         lea     TITLE,%a1
@@ -309,10 +313,13 @@ present:
 1:      cmp.w   #5,fields
         blt.s   1b
         clr.w   fields
-        bsr     read_stick
+        bsr     take_stick
 3:      movem.l (%sp)+,%d0-%d6/%a0/%a1
 9:      rts
 
+take_stick:
+        tst.w   paused
+        bne     hold
 read_stick:                             | bits 0-5 low when pressed: up down left right, laser or missile, second button
         moveq   #0x3f,%d1
         move.w  JOY1DAT(%a6),%d0
@@ -334,7 +341,12 @@ read_stick:                             | bits 0-5 low when pressed: up down lef
 1:      btst    #7,0xbfe001
         bne.s   1f
         bclr    #4,%d1
-1:      or.w    #0x3f00,%d1
+1:      btst    #6,POTINP(%a6)          | bit 14
+        beq.s   1f
+        tst.w   throttle_key
+        beq.s   2f
+1:      bclr    #5,%d1
+2:      or.w    #0x3f00,%d1
         move.w  %d1,stick
         rts
 
@@ -349,9 +361,12 @@ each_field:
         move.w  #0x0020,INTREQ(%a6)
         addq.w  #1,field_now
         addq.w  #1,fields
+        bsr     move_picture
         tst.w   flying
         ble.s   1f
         bsr     keyboard
+        tst.w   paused
+        bne.s   1f
         subq.w  #1,sound_wait
         bgt.s   1f
         move.w  #5,sound_wait
@@ -366,6 +381,94 @@ each_field:
         jbsr    sound_tick
 1:      movem.l (%sp)+,%d0-%d7/%a0-%a6
         rte
+| Shaking.  The game names a place for the whole picture: low half across, high half down, 0x8b in the middle.  A step is 3.7 dots or
+| 2.67 lines.  By now the copper has passed the start of its list, so this counts from the next field.
+move_picture:
+        moveq   #0,%d0
+        move.b  place,%d0
+        cmp.b   placed,%d0
+        beq.s   9f
+        move.b  %d0,placed
+        move.w  %d0,%d1
+        lsr.w   #4,%d1
+        subq.w  #8,%d1
+        muls    #171,%d1
+        add.w   #32,%d1
+        asr.w   #6,%d1                  | lines down
+        and.w   #15,%d0
+        sub.w   #11,%d0
+        muls    #237,%d0
+        add.w   #32,%d0
+        asr.w   #6,%d0                  | dots to the right, -41 to 15
+        lea     copper,%a0
+        move.w  #0x81,%d2
+        add.w   %d0,%d2
+        move.b  %d2,3(%a0)
+        move.w  #0xc1,%d2
+        add.w   %d0,%d2
+        cmp.w   #0xc7,%d2               | there is no place further right
+        bls.s   1f
+        move.w  #0xc7,%d2
+1:      move.b  %d2,7(%a0)
+        moveq   #0x2c,%d2
+        add.w   %d1,%d2
+        move.b  %d2,2(%a0)
+        move.w  #0xf4,%d2
+        add.w   %d1,%d2
+        move.b  %d2,6(%a0)
+        moveq   #15,%d2                 | up to 15 dots by delay, the rest by fetching earlier
+        and.w   %d0,%d2
+        mulu    #0x11,%d2
+        move.w  %d2,22(%a0)
+        asr.w   #4,%d0
+        lsl.w   #3,%d0
+        moveq   #0x38,%d2
+        add.w   %d0,%d2
+        move.w  %d2,10(%a0)
+        add.w   #0xd0,%d0
+        move.w  %d0,14(%a0)
+9:      rts
+
+| Pause: sound and game stop here, until any key or a new press of fire.
+hold:   movem.l %d0-%d7/%a0-%a5,-(%sp)
+        blitwait
+        bsr     quiet
+        move.l  front,%a0
+        lea     HOLD_LINE*LINE(%a0),%a4
+        move.l  %a4,%a0
+        lea     under_text,%a5
+        move.l  %a5,%a1
+        move.w  #8*LINE/4-1,%d0
+1:      move.l  (%a0)+,(%a1)+
+        dbra    %d0,1b
+        lea     2+9(%a4),%a3
+        lea     line_hold,%a0
+        bsr     print
+        moveq   #0,%d7                  | has fire been let go?
+1:      bsr     vblank
+        tst.w   paused
+        beq.s   2f
+        btst    #7,0xbfe001
+        beq.s   3f
+        moveq   #1,%d7
+        bra.s   1b
+3:      tst.w   %d7
+        beq.s   1b
+        clr.w   paused
+2:      bsr     vblank                  | the press that ends the pause is no shot
+        btst    #7,0xbfe001
+        beq.s   2b
+        move.w  #8*LINE/4-1,%d0
+1:      move.l  (%a5)+,(%a4)+
+        dbra    %d0,1b
+        moveq   #64,%d0
+        bsr     volume
+        bsr     hum
+        move.w  #0x8080,INTENA(%a6)
+        clr.w   fields
+        movem.l (%sp)+,%d0-%d7/%a0-%a5
+        bra     read_stick
+
 fire:   btst    #6,0xbfe001             | mouse, then stick; Z set when pressed
         beq.s   1f
         btst    #7,0xbfe001
@@ -1005,7 +1108,7 @@ waiting:
 4:      move.w  #99,G_frame_sync(%a4)
         tst.w   flying
         ble.s   1f
-        bsr     read_stick              | the tunnel and the screens that wait for a button have only this place
+        bsr     take_stick              | the tunnel and the screens that wait for a button have only this place
 1:      bsr.s   test_sound
         movem.l (%sp)+,%d0-%d7/%a0-%a3
 9:      rts
@@ -2952,17 +3055,38 @@ key_get:
         rts
 keyboard:
         btst    #3,0xbfed01
-        beq.s   9f
+        beq   9f
         move.b  0xbfec01,%d1
         or.b    #0x40,0xbfee01          | say that it was read, for at least 85 microseconds
         move.w  #150,%d0
 1:      dbra    %d0,1b
         and.b   #0xbf,0xbfee01
         not.b   %d1
-        ror.b   #1,%d1
-        bmi.s   9f                      | let go
+        ror.b   #1,%d1                  | bit 7: let go
+        moveq   #0x7f,%d0
+        and.b   %d1,%d0
+        lea     throttle_key,%a0        | X and the two shifts: held, they are the stick's second button
+        cmp.b   #0x32,%d0
+        beq.s   1f
+        addq.l  #1,%a0
+        lsr.b   #1,%d0
+        cmp.b   #0x30,%d0
+        bne.s   2f
+1:      tst.b   %d1
+        spl     (%a0)
+2:      tst.b   %d1
+        bmi.s   9f
         cmp.b   #0x78,%d1
         bcc.s   9f
+        tst.w   paused
+        beq.s   1f
+        clr.w   paused                  | any key goes on
+        rts
+1:      cmp.b   #0x42,%d1               | Tab
+        bne.s   1f
+        move.w  #1,paused
+        rts
+1:
         lea     game_keys,%a0
 1:      move.b  (%a0)+,%d0
         beq.s   2f
@@ -3037,6 +3161,7 @@ line4:  .ascii  " MS\n\044SLOWEST \0"
 line4b: .ascii  " MS, PICTURE \0"
 line5:  .ascii  "\n\056OVER 100 MS: \0"
 line6:  .ascii  "\n\074PRESS FIRE TO FLY\0"
+line_hold: .ascii "PAUSED - PRESS ANY KEY\0"
 line_stop: .ascii "\n\004STOPPED: PART \0"
         .even
         .include "game68.s"
@@ -3070,6 +3195,8 @@ title_planes:
         .globl  skip_title
 skip_title: .word 0                     | 1: straight to the battle test, for run68.c
 stick:  .word   0x3f3f
+place:  .byte   0x8b
+placed: .byte   0x8b
 | ---- battle.bin, made by capture.c from your disk ----
         .equ    MOST,400                | pictures
 count:  .incbin "battle.bin"
@@ -3179,6 +3306,9 @@ oval:   .space  8
 pending: .space 18
 special: .space 2                       | -1 count layers only, 1 and 2 boxes one place late
 cursor: .space  2
+paused: .space  2
+throttle_key: .space 2                  | X, shift
+under_text: .space 8*LINE
 key_char: .space 2
         .globl  key_char,stick,front,cop_colours
 sixth:  .space  2

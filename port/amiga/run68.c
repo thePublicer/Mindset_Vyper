@@ -165,10 +165,10 @@ static int next16(FILE*f){int a=fgetc(f);return a<<8|fgetc(f);}
 static void journey(const char*file){static u8 im[HIGH-LOW+32000];FILE*f=fopen(file,"rb");if(!f)stop("no journey.bin");
   u32 at[3]={0,S("arrived"),S("waiting")},halt=S("halted"),pg[2]={S("page_a"),S("page_b")},st=S("stick"),key=S("key_char"),front=S("front"),cop=S("cop_colours"),ml=S("main_loop");int say=getenv("SAY")?atoi(getenv("SAY")):0;
   while(PC!=ml){interrupts();step();}wr(S("flying"),0xffff,2);long n=0,bads=0,tunnel=0,tunnels=0,slow=0,last=count;
-  for(int type;(type=next16(f));n++){if(type<0||feof(f))stop("the record breaks off");int stick=next16(f),k=next16(f),active=next16(f),col[4],poke[16];for(int i=0;i<4;i++)col[i]=next16(f);int pokes=next16(f);for(int i=0;i<2*pokes;i++)poke[i]=next16(f);
+  for(int type;(type=next16(f));n++){if(type<0||feof(f))stop("the record breaks off");int stick=next16(f),k=next16(f),active=next16(f),col[4],poke[16];for(int i=0;i<4;i++)col[i]=next16(f);int place=next16(f),pokes=next16(f);for(int i=0;i<2*pokes;i++)poke[i]=next16(f);
     for(int m=next16(f);m--;){int i=next16(f);im[2*i]=fgetc(f);im[2*i+1]=fgetc(f);}
     while(PC!=at[1]&&PC!=at[2]){interrupts();step();if(count-last>40000000)stop("nothing happens");if(PC==halt)stop("the program gave up");}
-    int bad=0;if(PC!=at[type]){printf("event %ld: a %s, should be a %s\n",n,type==1?"wait":"picture",type==1?"picture":"wait");exit(2);}
+    int bad=0;if(PC==at[type]&&rd(S("place"),1)!=place)bad++,printf("event %ld: the picture is at %02x, should be at %02x\n",n,rd(S("place"),1),place);if(PC!=at[type]){printf("event %ld: a %s, should be a %s\n",n,type==1?"wait":"picture",type==1?"picture":"wait");exit(2);}
     long took=count-last;last=count;if(type==2&&mw(gm+0x54bc)){tunnel+=took;tunnels++;if(took>slow)slow=took;}
     if(say)printf("event %ld type %d sector %d state %d: %ld instructions\n",n,type,(s16)mw(gm+0x556a),mw(gm+0x54d0),took);
     for(u32 i=0;i<HIGH-LOW;i+=2)if(memcmp(im+i,M+gm+i,2)&&!own(i)&&bad++<20)printf("event %ld: DS:%04x %s is %04x, should be %04x\n",n,i,name(i),mw(gm+i),im[i]<<8|im[i+1]);

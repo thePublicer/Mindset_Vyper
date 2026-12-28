@@ -3,6 +3,7 @@
 
     python3 port/amiga/amiberry.py battle N...    time the recorded battle of sectors N (build.sh must have made them)
     python3 port/amiga/amiberry.py play N         title, new game, gate, tunnel, next sector, crash, title again
+    python3 port/amiga/amiberry.py keys N         pause, throttle and the second button, shaking
     python3 port/amiga/amiberry.py disk N KICK    start the disk with your own Kickstart 1.3 ROM
 
 A plain A500: 68000, 512 KB, PAL.  Amiberry gets settings of its own in build/amiga/amiberry, so yours stay as they are.
@@ -222,6 +223,69 @@ def play(sector):
         print("reached sector", m.read("sector"), "and the end of the game")
 
 
+def keys(sector):
+    with Machine(sector, "keys") as m:
+        def key(code, held=0.1):
+            m("SEND_KEY", code, 1)
+            time.sleep(held)
+            m("SEND_KEY", code, 0)
+            time.sleep(0.3)
+
+        def check(what, right):
+            print(f"{what}: {'right' if right else 'WRONG'}", flush=True)
+            bad.append(what) if not right else None
+
+        def everything():
+            at = m.names["game_memory"]
+            return [m("READ_MEM_BLOCK", hex(a), 0x4000)[0] for a in range(at, at + 0x14000, 0x4000)] + \
+                   [m("READ_MEM_BLOCK", hex(m.names[p]), 17600)[0] for p in ("page_a", "page_b")]
+
+        def button2():
+            return not m.read("stick") & 32
+        bad = []
+        m.until(lambda: m.read("field_now") > 400, 30, "title")
+        key(0x40)
+        m.until(lambda: m.read("flying") == 1 and not m.read("wiping_in") and not m.read("game_state"), 30, "flight")
+        check("nothing pressed", m.read("stick") == 0x3f3f)
+        key(0x42)
+        before, field = everything(), m.read("field_now")
+        m("SCREENSHOT", os.path.join(m.dir, "paused.png"))
+        time.sleep(1)
+        check("Tab: everything stands still", m.read("paused") == 1 and before == everything() and m.read("field_now") != field)
+        key(0x01)
+        check("a key goes on", m.read("paused") == 0 and before != everything())
+        for code, name in (0x32, "X"), (0x60, "left shift"), (0x61, "right shift"):
+            down = False
+            for _ in range(8):          # Amiberry lets go of X by itself after four fields, and a picture takes five
+                m("SEND_KEY", code, 1)
+                end = time.time() + 0.1
+                while time.time() < end and not down:
+                    down = button2()
+                m("SEND_KEY", code, 0)
+                if down:
+                    break
+                time.sleep(0.05)
+            time.sleep(0.2)
+            check(f"{name} is the second button", down and not button2())
+        # No stick here, but the mouse's right button is wired in port 1 as the second button is in port 2: look at that bit instead.
+        at = m.at("read_stick")
+        code = bytes.fromhex(m("READ_MEM_BLOCK", hex(at), 128)[0])
+        m("WRITE_MEM_BLOCK", hex(at + code.index(bytes.fromhex("082e00060016"))), "082e00020016")
+        seen = []
+        for buttons in 0, 2, 0:
+            m("SEND_MOUSE", 0, 0, buttons)
+            time.sleep(0.2)
+            seen.append(button2())
+        check("the button itself", seen == [False, True, False])
+        key(0x42)                       # so that the game names no place of its own in between
+        for place, start in (0x8b, "2c81"), (0x80, "2c58"), (0xbf, "3490"), (0x69, "277a"):
+            m("WRITE_MEM_BLOCK", hex(m.at("place")), f"{place:02x}")
+            time.sleep(0.2)
+            check(f"picture at {place:02x}", m("READ_MEM_BLOCK", hex(m.at("copper") + 2), 2)[0] == start)
+        if bad:
+            sys.exit(1)
+
+
 def disk(sector, kick):
     with Machine(sector, "disk", rom=os.path.abspath(kick), disk=os.path.join(BUILD, f"vyper-test-{sector}.adf")) as m:
         program = open(os.path.join(BUILD, f"s{sector}", "vyper.prg"), "rb").read()
@@ -243,6 +307,8 @@ if __name__ == "__main__":
             battle(int(n))
     elif what == "play":
         play(int(rest[0]))
+    elif what == "keys":
+        keys(int(rest[0]))
     elif what == "disk" and len(rest) > 1:
         disk(int(rest[0]), rest[1])
     else:

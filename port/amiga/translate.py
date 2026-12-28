@@ -166,6 +166,7 @@ class Translator:
             elif v == 0xEE:
                 if ah == 0x1F: d.update(("ax", "bx", "cx", "dx", "si"))
                 if ah == 0x25: u.update(("bx", "si"))
+                if ah == 3: u.add("ax")
             elif v == 0x16: d.update(("ax", "X", "C", "O"))
             elif v == 0x10: u.update(("ax", "bx", "dx"))
             else: fail(i, "interrupt")
@@ -517,6 +518,7 @@ class Translator:
                 e("jbsr    gfx_%02x" % ah); s.ptr = []
             elif v == 0xEE:
                 if ah == 0x1F: e("move.w  stick,%d0"); [e("moveq   #0,%s" % dd(r)) for r in ("cx", "dx", "bx", "si")]
+                elif ah == 3: e("move.b  %d0,place")
                 elif ah == 0x25: e("lea     0(%%%s,%%d4.l),%%a0" % ("a4" if c.get("es") == DSEG else "a1")); e("jbsr    sound_write"); s.ptr = []
             elif v == 0x16: e("jbsr    key_%s" % ("peek" if ah == 1 else "get"))
             elif v == 0x10: e("jbsr    text_%02x" % ah); s.ptr = []

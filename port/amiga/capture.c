@@ -56,7 +56,7 @@ static int title(const u8*disk,const char*dir){char p[600];snprintf(p,sizeof p,"
  * the memory and the two pages since the last event. */
 static u8 image[HIGH-LOW+32000];static long events;
 static void event(FILE*f,int type,int key,int*poke,int pokes){static u8 now[sizeof image];static u16 list[sizeof image];int n=0;
-  p16(type);p16(joy|0x3f00);p16(key);p16(active);for(int i=0;i<4;i++)p16(pal[i]);p16(pokes);for(int i=0;i<2*pokes;i++)p16(poke[i]);
+  p16(type);p16(joy|0x3f00);p16(key);p16(active);for(int i=0;i<4;i++)p16(pal[i]);p16(scrpos);p16(pokes);for(int i=0;i<2*pokes;i++)p16(poke[i]);
   for(u32 a=LOW;a<HIGH;a+=2)now[a-LOW]=M[a+1],now[a-LOW+1]=M[a];
   for(int g=0,at=HIGH-LOW;g<2;g++)for(int y=0;y<200;y++)for(int k=0;k<2;k++)for(int x=0;x<320;x+=8){const u8*q=M+(g?0xBBE80:0xB8000)+y*80+x/4;int v=0;for(int i=0;i<4;i++)v|=(q[0]>>(6-2*i)+k&1)<<(7-i)|(q[1]>>(6-2*i)+k&1)<<(3-i);now[at++]=v;}
   for(u32 i=0;i<sizeof image;i+=2)if(now[i]!=image[i]||now[i+1]!=image[i+1])list[n++]=i/2;
