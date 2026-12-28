@@ -19,4 +19,5 @@ start:  move.b  #3,0xbfe201             | take the ROM away from address 0
         .balign 4
 program:
         .incbin "vyper.prg"
-        .org    0x40000
+        .org    0x3fff0                 | in an interrupt the processor reads the vector's number here
+        .word   24,25,26,27,28,29,30,31

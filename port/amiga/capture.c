@@ -4,12 +4,14 @@
  * main_loop) is for run68.c, the test on this computer.
  * "title" in place of the sector: outdir/title.bin (colours, notes, credits page and picture) and outdir/title_ref.bin (both
  * pictures and half a minute of the music, for run68.c).
+ * "journey" in place of the number of pictures: outdir/journey.bin, a game from that sector through its gate and tunnel to the next, a new
+ * game and a crash, with every change of memory and of both pages, for run68.c.
  * The original draws as fast as it can while an interrupt turns the pages.  Here the interrupt runs exactly when the game waits for
  * it, so that a picture depends on nothing but the stick. */
 #include "../machine.h"
 #define MOST 400
 #define LOW 0xa280
-#define HIGH 0x1e400
+#define HIGH 0x1ed00
 static FILE*o;
 static void p16(int v){fputc(v>>8&255,o);fputc(v&255,o);}
 static void p32(u32 v){p16(v>>16);p16(v);}
@@ -48,8 +50,46 @@ static int title(const u8*disk,const char*dir){char p[600];snprintf(p,sizeof p,"
   for(int i=0;i<60*32;i++){run_field();for(int k=0;k<an;k++){int q=abuf[k]*32767;fputc(q&255,ref);fputc(q>>8&255,ref);}an=0;}
   double beat=(double)(beat_at[1]-beat_at[0])/(beats-1)/CPU_HZ;int blocks=beat*3546895/359/32*256+.5; /* the Amiga counts it in 32 samples of its music */
   fseek(o,at,SEEK_SET);p16(blocks);fclose(o);fclose(ref);printf("title: %ld beats of %.4f s\n",beats,beat);return 0;}
+/* ---- the journey: through the gate and the tunnel into the next sector (from the last one, to the ending), then a new game, a death
+ * and the screen after it, and one more new game.  It is written as events: here the original was at main_loop (1) or waited for the
+ * display (2).  Each holds the stick from then on, a key, what is changed in memory, the page on show, the colours, and what is new in
+ * the memory and the two pages since the last event. */
+static u8 image[HIGH-LOW+32000];static long events;
+static void event(FILE*f,int type,int key,int*poke,int pokes){static u8 now[sizeof image];static u16 list[sizeof image];int n=0;
+  p16(type);p16(joy|0x3f00);p16(key);p16(active);for(int i=0;i<4;i++)p16(pal[i]);p16(pokes);for(int i=0;i<2*pokes;i++)p16(poke[i]);
+  for(u32 a=LOW;a<HIGH;a+=2)now[a-LOW]=M[a+1],now[a-LOW+1]=M[a];
+  for(int g=0,at=HIGH-LOW;g<2;g++)for(int y=0;y<200;y++)for(int k=0;k<2;k++)for(int x=0;x<320;x+=8){const u8*q=M+(g?0xBBE80:0xB8000)+y*80+x/4;int v=0;for(int i=0;i<4;i++)v|=(q[0]>>(6-2*i)+k&1)<<(7-i)|(q[1]>>(6-2*i)+k&1)<<(3-i);now[at++]=v;}
+  for(u32 i=0;i<sizeof image;i+=2)if(now[i]!=image[i]||now[i+1]!=image[i+1])list[n++]=i/2;
+  p16(n);for(int i=0;i<n;i++){int a=2*list[i];p16(list[i]);p16(now[a]<<8|now[a+1]);}memcpy(image,now,sizeof image);events++;}
+static int towards(int x,int want,int room,int less,int more){return x<want-room?less:x>want+room?more:0;}
+static int journey(int sector){labels();int phase=0,since=0,asked=0,waits=0,tunnels=0;
+  for(;;){int at=d(0x54bc)?(s16)d(0xe390):0; /* here at main_loop, or at a wait */
+    int type=IP==0x0a?1:2,state=d(0x54d0),poke[8],pokes=0,key=0;since++;
+#define POKE(a,b) (poke[2*pokes]=a,poke[2*pokes+1]=(b)&0xffff,pokes++)
+    int x=(s16)d(0xe62c+at),y=(s16)d(0xe968+at),z=(s16)d(0xe7d8),n=events;
+    joy=0x3f;joy&=~towards(x,!at&&z>700?-14050:-1500,at?500:300,4,8);if(at||z<900)joy&=~towards(y,-650,at?200:100,1,2);if(n%4<2)joy&=~16;
+    if(phase==0){if(type==1&&!state&&(s16)d(0x54fe)<1500)POKE(0x54fe,2400);
+      if(type==1&&!asked){asked=1;POKE(0x5502,0xffff);}
+      if(sector==8&&d(0x54c8)&&!nk)key=0x3920;
+      if(type==2&&at>100&&sector%3==1&&(s16)d(0x54fe)>200)POKE(0x54fe,150); /* run dry in the tunnel */
+      if(type==1&&(s16)d(0x556a)!=sector&&!d(0x5570)){phase=1;since=0;}}
+    else if(phase==1){joy=stick(n);if(type==1&&since==25){POKE(0x54c0,1);phase=2;since=0;}}
+    else if(phase==2){joy=stick(n);if(type==1&&!d(0x5570)&&!state&&since>90){POKE(0x54fe,40);phase=3;since=0;}}
+    else if(phase==3){if(state<0x270f)since=0;else{joy=0x3f;if(type==2&&since==20){if(sector&1)joy=0x2f;else key=0x3920;phase=4;since=0;}}}
+    else{joy=stick(n);if(type==1&&since>60)break;}
+    if(phase==0&&state>=0x270f){joy=0x3f;if(++waits==20)key=0x3920;}
+    if(getenv("SAY")){static int was=-1;int k=type*100000+phase*10000+(state>9?9:state)*10+(at>0);if(k!=was||events%50==0)printf("event %ld type %d phase %d sector %d state %d x %d y %d z %d at %d fuel %d\n",events,type,phase,(s16)d(0x556a),state,x,y,z,at,(s16)d(0x54fe));was=k;}
+    if(events>1500)die("the journey does not end");
+    event(o,type,key&255,poke,pokes);
+    for(int i=0;i<pokes;i++)w16(DATA,poke[2*i],poke[2*i+1]);if(key)keys[nk++]=key;
+    int released=type==2; /* the display interrupt runs exactly here; the sound engine once for each wait */
+    for(long k=0;;k++){if(k>90000000)die("the game went somewhere else");
+      if(S[CS]==GAME&&r8(GAME,IP)==0x83&&r16(GAME,IP+2)==0x5532&&r8(GAME,IP+4)==99&&d(0x5532)!=99){if(IP!=0x1ac8&&!released)break;released=0;
+        while(d(0x5532)!=99){w16(DATA,0x54be,d(0x5532)==2||d(0x54b8)==1?6:0);isr();if(flip_pending){active^=1;flip_pending=0;}}}
+      show(events-1);step();if(flip_pending){active^=1;flip_pending=0;}if(S[CS]==GAME&&IP==0x0a)break;}}
+  p16(0);printf("journey from sector %d: %ld events\n",sector,events);return 0;}
 int main(int c,char**v){static u8 disk[DISK_SIZE];char p[600];if(c<4){fprintf(stderr,"capture vyper.img sector outdir [pictures]\n");return 1;}
-  int pictures=c>4?atoi(v[4]):300;if(pictures<1||pictures>MOST)return 1;
+  int pictures=c>4&&strcmp(v[4],"journey")?atoi(v[4]):300;if(pictures<1||pictures>MOST)return 1;
   FILE*f=fopen(v[1],"rb");if(!f||fread(disk,1,DISK_SIZE,f)!=DISK_SIZE||!disk_known(disk,DISK_SIZE)){fprintf(stderr,"%s is not the Vyper disk\n",v[1]);return 1;}fclose(f);
   if(!strcmp(v[2],"title"))return title(disk,v[3]);
   snprintf(p,sizeof p,"%s/battle.bin",v[3]);o=fopen(p,"wb");snprintf(p,sizeof p,"%s/ref.bin",v[3]);FILE*ref=fopen(p,"wb");if(!o||!ref)return 1;
@@ -61,10 +101,11 @@ int main(int c,char**v){static u8 disk[DISK_SIZE];char p[600];if(c<4){fprintf(st
     if(clk>=next_field&&!in_isr&&IF_){next_field+=FIELD;fields++;render();an=0;if(flip_pending){active^=1;flip_pending=0;}
       sIP=IP;sCS=S[CS];sSP=R[SP];push(0xF000);push(0xFFF0);IP=isr_o;S[CS]=isr_s;in_isr=1;continue;}
     step();}
+  if(c>4&&!strcmp(v[4],"journey")){fclose(o);snprintf(p,sizeof p,"%s/journey.bin",v[3]);o=fopen(p,"wb");return journey(atoi(v[2]));}
   labels();static u8 track[MOST];static u32 sums[MOST];u32 page=0;int shots=0;
   p16(pictures);for(int i=0;i<4;i++)p16(pal[i]);
   long at=ftell(o);for(int i=0;i<MOST;i++)fputc(0,o);for(int i=0;i<MOST;i++)p32(0);
-  for(int i=32;i<96;i++)for(int k=0;k<8;k++)fputc(FONT[i][k],o);
+  for(int i=32;i<128;i++)for(int k=0;k<8;k++)fputc(FONT[i][k],o);
   rows(o,0xB8000);rows(o,0xBBE80);swapped(o);
   for(int n=0;;n++){ /* here at main_loop */
     if(n){sums[n-1]=sum(page);swapped(ref);rows(ref,page);}

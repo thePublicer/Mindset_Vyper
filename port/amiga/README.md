@@ -1,51 +1,73 @@
-# Vyper on an Amiga 500: title, flight and battle
+# Vyper on an Amiga 500
 
-A prototype for a stock Amiga 500 (68000 at 7 MHz, 512 KB). It has the flight over a sector: scenery, enemies, targets, shots, missiles,
-crashes, scanner, gauges, score and sound. Before that come the title's credits, its picture and its music.
-
-Not there yet: starting a new game, the tunnel, the next sector and the ending. When the flight gets to one of those, the program stops and says so. Fuel never runs out.
+The whole game for a stock Amiga 500 (68000 at 7 MHz, 512 KB): title, new game, flight, battle, the gate, the tunnel to the next sector,
+the ending, "mission failed", and sound and music throughout. It is a prototype: see "Not there yet".
 
     brew install m68k-elf-binutils
     make sources
     sh port/amiga/build.sh 0        # or another sector, 0-8; add "check" to compare with the original on this computer
 
-It needs your own `vyper.img`. What it writes to `build/amiga/` contains the game, so keep it to yourself:
+It needs your own `vyper.img`. What it writes to `build/amiga/` contains the game, so keep it to yourself. `vyper-test-0.adf` is a disk that
+starts by itself. The sector number is for the battle test only; a new game begins in the first sector.
 
-- `vyper-test-0.adf`: a disk that starts by itself
-- `vyper-test-0.vamiga`: the same for the [vAmiga](https://dirkwhoffmann.github.io/vAmiga) emulator, as an A500 with 512 KB. No system ROM is needed.
+Use a joystick in port 2. On the title, fire or any key starts a new game. The left mouse button starts the speed test instead: it repeats
+a recorded battle of 300 pictures and shows how long they took. After it, press fire to fly on from there.
 
-Use a joystick in port 2. On the title, fire or any key starts the flight. The left mouse button starts the speed test instead: it repeats
-a recorded battle of 300 pictures and shows how long they took. After it, press fire to fly.
+| Key | |
+|---|---|
+| Esc | start again |
+| Space | laser or missile |
+| Return | scanner |
+| P | crosshair |
 
-## Results (vAmiga 5.1, PAL)
+Not there yet: the picture shake, the stick's second button and throttle, pause, and NTSC.
 
-All 2,700 pictures are the same as the original's, dot for dot, panel included. `build.sh N check` also compares the game's memory after
-every picture, except what the Amiga keeps in its own form (lists of boxes, the scanner's picture, a few words used only for a moment).
+## Trying it in Amiberry
 
-| Sector | Average ms | Slowest ms | Pictures over 100 ms (of 300) |
+[Amiberry](https://amiberry.com) can be run from the command line. `amiberry.py` does that, without a window and with settings of its own:
+
+    python3 port/amiga/amiberry.py battle 0 1 2                 # time the battles of these sectors
+    python3 port/amiga/amiberry.py play 0                       # title, new game, gate, tunnel, next sector, crash; with screenshots
+    python3 port/amiga/amiberry.py disk 0 your-kickstart-1.3.rom
+
+Only the last needs a system ROM, your own.
+
+## Results (Amiberry 8.6.1: A500, 512 KB, PAL, cycle exact)
+
+All 2,700 pictures of the nine battles are the same as the original's, dot for dot, panel included. `build.sh N check` also compares the
+game's memory after every picture, except what the Amiga keeps in its own form (lists of boxes, the scanner's picture, a few words used
+only for a moment). It does the same, with colours and both pages, for a whole game from each sector: gate, tunnel, next sector, new game, crash
+(from sector 8: the ending). In the nine games, 10,151 places in all, nothing differs.
+
+| Battle, sector | Average ms | Slowest ms | Pictures over 100 ms (of 300) |
 |---|---|---|---|
-| 0 | 84.9 | 155.6 | 70 |
-| 1 | 84.0 | 165.8 | 49 |
-| 2 | 82.2 | 166.6 | 45 |
-| 3 | 84.8 | 177.4 | 48 |
-| 4 | 91.4 | 180.0 | 58 |
-| 5 | 92.9 | 185.1 | 70 |
-| 6 | 89.6 | 172.6 | 71 |
-| 7 | 89.4 | 205.6 | 59 |
-| 8 | 99.6 | 189.8 | 102 |
+| 0 | 85.9 | 156.0 | 68 |
+| 1 | 85.3 | 167.3 | 52 |
+| 2 | 83.3 | 172.8 | 48 |
+| 3 | 85.9 | 192.7 | 50 |
+| 4 | 92.8 | 168.9 | 69 |
+| 5 | 94.3 | 175.3 | 75 |
+| 6 | 90.9 | 164.5 | 70 |
+| 7 | 90.6 | 186.2 | 63 |
+| 8 | 100.9 | 190.1 | 111 |
 
-The Mindset takes about 100 ms a picture. Sound is included and costs 9 to 16 ms of each; without it the averages were 73 to 84 ms.
-The slowest pictures are the first, when sprites must be converted, and those where a new sound begins in a full scene.
-Sectors 4 to 7 were timed just before the last change, which shortened the slowest pictures in the others and left the averages alone.
+The Mindset takes about 100 ms a picture. Sound is included. The slowest pictures are the first, when sprites must be converted, and those
+where a new sound begins in a full scene.
+
+In a game the flight is held to a picture every 100 ms (the original: about 110) and the tunnel to one every 80 ms (about 76). In a flight
+through the first sector and its tunnel, both kept that pace on average.
 
 Sound was compared with the model of the original's sound chip (`port/csp.h`), which got the same settings at the same moments. Over the
 battles the level is within 0.1 dB, and within 0.8 dB in each band up to 2,500 Hz; above that the Amiga is about 1.5 dB louder, before its own
-output filter. Each of the 23 sounds by itself is within 0.6 dB.
+output filter. Each of the 23 sounds by itself is within 0.6 dB, except the faint fourth, which is up to 1.5 dB softer.
 
 The title's credits and picture are the same as the original's in every dot and colour. Its music, two times through, is within 0.1 dB of the
 sound model of the other versions, and within 0.7 dB in each band.
 
-Not tested: the sound by ear, a real Amiga, starting from the disk, NTSC.
+The disk starts, loads and shows the title with Kickstart 1.3 in Amiberry.
+
+Not tested: the sound by ear, a real Amiga, NTSC, and a real joystick in Amiberry: its command line moves no stick in port 2, so the pilot of
+`amiberry.py` sets the stick in memory.
 
 ## How it works
 
@@ -72,4 +94,5 @@ registers and flags to leave out what nobody reads. The rest is written by hand,
 | `capture.c` | records the battle, the title and its music from your disk |
 | `run68.c` | runs the Amiga program beside the recording and compares pictures, memory and sound; can also play the 23 sounds and fly freely |
 | `boot.s`, `disk.py` | the self-starting disk |
-| `rom.s` | starts the test in an emulator without a system ROM |
+| `rom.s` | starts the program in an emulator without a system ROM |
+| `amiberry.py` | runs and times it in Amiberry |

@@ -16,12 +16,13 @@ LOW = dict(al="ax", cl="cx", dl="dx", bl="bx"); HIGH = dict(ah="ax", ch="cx", dh
 REGS = list(D)
 DSEG, AUX = 0x0A28, 0x18F3
 # first instruction that is wanted, first that is not
-PARTS = [("main_loop", "victory_sequence"), ("frame_begin", "project_gate"), ("read_joystick", "display_isr"),
-         ("sound_tick", "setup"), ("update_objects", "tunnel")]
-# words at odd addresses while flying (found by running the game)
-ODD = {0x4e4f, 0x4e58, 0x4e64, 0x4e71, 0x4e84, 0x4e8d, 0x4e99, 0x4ea6, 0x4ec1, 0x4eca, 0x4ed6, 0x4ee3, 0x4f2e, 0x4f37, 0x4f43, 0x4f50}
+PARTS = [("main_loop", "display_isr"), ("sound_tick", "L3113"), ("draw_dashboard", "L3790"), ("new_sector", "sine"), ("update_objects", None)]
+# words at odd addresses (found by running the game)
+ODD = {0x4e4f, 0x4e58, 0x4e64, 0x4e71, 0x4e84, 0x4e8d, 0x4e99, 0x4ea6, 0x4ec1, 0x4eca, 0x4ed6, 0x4ee3, 0x4f2e, 0x4f37, 0x4f43, 0x4f50,
+       0x3f99, 0x3f9b, 0x3fc8, 0x3fe8, 0x402e, 0x40ab, 0x40c0, 0x40f3, 0x4121, 0x4299, 0x429b}
 JCC = dict(je="eq", jne="ne", jl="lt", jge="ge", jg="gt", jle="le", jb="cs", jae="cc", jbe="ls", ja="hi")
-GFX_USES = {2: "bx", 4: "bx cx dx", 8: "bx cx dx si di", 9: "bx cx si di", 0xA: "ax bx cx dx", 0x11: "", 0x14: "si di cx dx", 0x1E: "bx"}
+GFX_USES = {2: "bx", 4: "bx cx dx", 8: "bx cx dx si di", 9: "bx cx si di", 0xA: "ax bx cx dx", 0xD: "bx cx dx si di", 0x11: "",
+            0x14: "si di cx dx", 0x15: "", 0x1A: "bx cx dx si di", 0x1E: "bx"}
 
 
 def fail(i, why): raise SystemExit("line %d: %s: %s" % (i.line, i.text, why))
@@ -95,7 +96,7 @@ class Translator:
         s.prog, s.labels, s.sym, s.cuts, s.hooks = prog, labels, sym, cuts, hooks
         s.n = len(prog); s.want = [False] * s.n; s.kept = 0
         for a, b in PARTS:
-            for k in range(labels[a], labels[b]): s.want[k] = True
+            for k in range(labels[a], labels[b] if b else s.n): s.want[k] = True
         s.cut = {}
         for a, b, text in cuts:
             for k in range(a, b): s.want[k] = False
@@ -161,11 +162,13 @@ class Translator:
             if v == 0xEF:
                 if ah not in GFX_USES: fail(i, "graphics call %s" % ah)
                 u.update(GFX_USES[ah].split())
+                if ah == 0x15: d.update(("si", "di", "cx", "dx"))
             elif v == 0xEE:
                 if ah == 0x1F: d.update(("ax", "bx", "cx", "dx", "si"))
                 if ah == 0x25: u.update(("bx", "si"))
             elif v == 0x16: d.update(("ax", "X", "C", "O"))
-            elif v != 0x10: fail(i, "interrupt")
+            elif v == 0x10: u.update(("ax", "bx", "dx"))
+            else: fail(i, "interrupt")
         elif op in ("jmp", "cli", "sti", "nop"): pass
         else: fail(i, "unknown instruction")
         return u, d
@@ -186,7 +189,7 @@ class Translator:
             if not s.want[k] or i.labels: c = {}
             if not s.want[k]: continue
             s.before[k] = dict(c); op, A = i.op, i.args
-            s.ah[k] = c.get("ah", c["ax"] >> 8 if c.get("ax") is not None else None)
+            s.ah[k] = c.get("ah", c["ax"] >> 8 if c.get("ax") is not None else s.number.get(k))
             def drop(r):
                 c.pop(r, None)
                 if r == "ax": c.pop("ah", None)
@@ -213,6 +216,21 @@ class Translator:
             else:
                 for r in s.effects(k)[1]: drop(r) if r in D else None
             if op == "calln": c = {}
+
+    def call_numbers(s):
+        """ah for the calls whose number was set before a jump: the same on every way that leads there"""
+        inn = {}; todo = [k for k in range(s.n) if s.want[k] and (k == 0 or not s.want[k - 1])]; todo += [s.labels[b] for b in s.called if s.want[s.labels[b]]]
+        for k in todo: inn[k] = None
+        while todo:
+            k = todo.pop(); v = inn[k]; i = s.prog[k]; A = i.args
+            if i.op == "mov" and A[0] in ("ah", "ax"): v = (s.imm(A[1]) >> (8 if A[0] == "ax" else 0)) & 255 if s.opnd(A[1]) == "imm" else None
+            elif i.op == "calln" or i.op != "int" and "ax" in s.effects(k)[1] and "al" not in A[:1]: v = None
+            elif i.op == "int" and A[0] != "0xef": v = None
+            for t in s.successors(k) if k not in s.cut else [s.cut[k][0]]:
+                if t >= s.n or not s.want[t] and t not in s.cut: continue
+                n = v if t not in inn or inn[t] == v else None
+                if t not in inn or inn[t] != n: inn[t] = n; todo.append(t)
+        s.number = inn
 
     def liveness(s):
         s.live = [set() for _ in range(s.n + 1)]; E = [s.effects(k) if s.want[k] else None for k in range(s.n)]
@@ -281,7 +299,7 @@ class Translator:
         return "(%a0)"
 
     def run(s):
-        s.constants(); s.liveness(); s.ptr = []; s.saved = 0
+        s.called = {i.args[0] for i in s.prog if i.op == "calln"}; s.call_numbers(); s.constants(); s.liveness(); s.ptr = []; s.saved = 0
         k = 0
         while k < s.n:
             if k in s.cut:
@@ -495,12 +513,13 @@ class Translator:
             v = s.imm(A[0]); ah = s.ah[k]
             if v == 0xEF:
                 if ah == 4 and c.get("es") is not None: e("move.w  #%d,es_seg" % c["es"])
-                if ah in (8, 9, 0xA): e("lea     0(%%%s,%%d3.l),%%a0" % ("a4" if c.get("es") == DSEG else "a1"))
+                if ah in (8, 9, 0xA, 0xD, 0x1A): e("lea     0(%%%s,%%d3.l),%%a0" % ("a4" if c.get("es") == DSEG else "a1"))
                 e("jbsr    gfx_%02x" % ah); s.ptr = []
             elif v == 0xEE:
                 if ah == 0x1F: e("move.w  stick,%d0"); [e("moveq   #0,%s" % dd(r)) for r in ("cx", "dx", "bx", "si")]
                 elif ah == 0x25: e("lea     0(%%%s,%%d4.l),%%a0" % ("a4" if c.get("es") == DSEG else "a1")); e("jbsr    sound_write"); s.ptr = []
-            elif v == 0x16: e("moveq   #0,%d0")
+            elif v == 0x16: e("jbsr    key_%s" % ("peek" if ah == 1 else "get"))
+            elif v == 0x10: e("jbsr    text_%02x" % ah); s.ptr = []
             return k + 1
         fail(i, "not done")
 
@@ -550,13 +569,17 @@ L0613:  subq.w  #1,%d0
         (L["project_walls"] + 1, L["enemy_volume_calc"], "        jbsr    scene\n" + J + "enemy_volume_calc"),
         (L["wait_flip"], cross, "        jbsr    flip"),
         (pops, pops + 11, "        rts"),
+        (L["merge_pixel"], L["frame_begin"], "        jra     merge"),
     ]
-    T = Translator(prog, labels, sym, cuts, {"main_loop": "        jbsr    picture_done"})
+    for k in range(len(prog) - 1):          # waiting for the display interrupt
+        if prog[k].op == "cmp" and prog[k].args == ["word ptr [frame_sync]", "99"] and prog[k + 1].op == "jne" and L[prog[k + 1].args[0]] == k and k != L["wait_flip"]:
+            cuts.append((k, k + 2, "        jbsr    wait_sync"))
+    T = Translator(prog, labels, sym, cuts, {"main_loop": "        jbsr    picture_done", "frame_begin": "        jbsr    present"})
     T.late = []
     T.defined = set()
     for k in range(T.n):
         if T.want[k] or k in T.cut: T.defined.update(prog[k].labels)
-    T.defined.add("L0613")
+    T.defined.update(("L0613", "L18c5"))
     text = T.run() + "\n" + "\n".join(T.late)
     ref = lambda n: "%d(%%a5)" % (sym[n] - 0x8000) if sym[n] >= 0x8000 else "%d(%%a4)" % sym[n]
     text = re.sub(r"@(\w+)@", lambda m: ref(m[1]), text)

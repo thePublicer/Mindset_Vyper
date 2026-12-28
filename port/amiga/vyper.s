@@ -9,6 +9,7 @@
         .equ    PAGE,200*LINE
         .equ    BOXES,198
         .equ    VIEW,150
+        .equ    TUNNEL_PACE,4
         .equ    CACHE,0x20000           | bytes for sprites in Amiga form
 | custom chips, from a6
         .equ    DMACONR,0x002
@@ -39,6 +40,9 @@
         .equ    BLOCKS,5
         .equ    PERIOD,435              | 8154 samples a second, as often as the Mindset's sound chip goes round its loop
         .equ    MASKED,0x1000           | the noise with some bits only, 16 times 2048 bytes
+        .equ    waves,0x18000           | 65 loudnesses, 256 bytes each; then noise
+        .equ    hiss,waves+65*256
+        .equ    white,hiss+HISS
         .equ    LOOPS,0x10000           | eight loops of up to 4096 samples, below the program
         .equ    TITLE,0x9000            | from title.bin, while the title shows: colours, notes,
         .equ    CREDITS,TITLE+2048      | one bit plane,
@@ -91,7 +95,20 @@ _start: lea     0xdff000,%a6
         tst.w   skip_title
         bne.s   1f
         bsr     title
-1:      bsr     display
+1:      tst.w   title_choice
+        beq.s   3f
+        lea     page_a,%a0              | a new game: no picture of the test before it
+        move.w  #2*200-1,%d0
+        moveq   #-1,%d2
+        moveq   #0,%d3
+1:      .rept   11
+        move.l  %d2,(%a0)+
+        .endr
+        .rept   11
+        move.l  %d3,(%a0)+
+        .endr
+        dbra    %d0,1b
+3:      bsr     display
         move.b  #0xff,0xbfd400          | timer A of the second CIA runs free, timer B counts its turns
         move.b  #0xff,0xbfd500
         move.b  #0xff,0xbfd600
@@ -112,7 +129,9 @@ _start: lea     0xdff000,%a6
         moveq   #0,%d6
         clr.w   fields
         move.w  title_choice,flying
-        jra     main_loop
+        beq.s   1f
+        move.w  #1,G_restart_request(%a4) | the game's own way to begin again
+1:      jra     main_loop
 
 | A division by zero looks like any other overflow: the V flag is set.
 zero_divide:
@@ -266,18 +285,33 @@ results:
         clr.w   fields
         move.l  #0x00400040,%d0
         bsr     volume
-        bra.s   go_on
+        bra     go_on
 
-| The Mindset manages about ten pictures a second: wait until five fields of 1/50 s have passed.
 your_turn:
-        bsr     swap
+        .globl  arrived
+arrived:
+go_on:  movem.l (%sp)+,%d0-%d6/%a1
+        rts
+| At frame_begin: show the picture.  The Mindset manages about ten a second, so wait until five fields of 1/50 s have passed.
+| Nothing is shown when the game would not show it either: on the way into the tunnel and at the very end of a death.
+present:
+        tst.w   flying
+        beq.s   9f                      | the test does it in picture_done
+        movem.l %d0-%d6/%a0/%a1,-(%sp)
+        cmp.w   #1,G_in_gateway(%a4)
+        beq.s   2f
+        cmp.w   #4,G_game_state(%a4)
+        beq.s   2f
+        blitwait
+        bsr     show_drawn
+2:      tst.w   flying
+        bmi.s   3f                      | a journey, for run68.c, does not wait and has its own stick
 1:      cmp.w   #5,fields
         blt.s   1b
         clr.w   fields
-        move.w  #2400,game_memory+G_fuel
-go_on:  bsr     read_stick
-        movem.l (%sp)+,%d0-%d6/%a1
-        rts
+        bsr     read_stick
+3:      movem.l (%sp)+,%d0-%d6/%a0/%a1
+9:      rts
 
 read_stick:                             | bits 0-5 low when pressed: up down left right, laser or missile, second button
         moveq   #0x3f,%d1
@@ -316,7 +350,8 @@ each_field:
         addq.w  #1,field_now
         addq.w  #1,fields
         tst.w   flying
-        beq.s   1f
+        ble.s   1f
+        bsr     keyboard
         subq.w  #1,sound_wait
         bgt.s   1f
         move.w  #5,sound_wait
@@ -350,7 +385,11 @@ clock:  move.b  0xbfd600,%d1
         lsl.l   #8,%d0
         move.b  %d3,%d0
         rts
-| show the page just drawn
+| show the page the game draws on, or the page just drawn
+show_drawn:
+        move.w  game_memory+G_draw_seg,%d0
+        bsr     surface_of
+        move.l  %a0,page
 swap:   move.l  page,%d0
         move.l  %d0,front
         addq.l  #2,%d0
@@ -370,14 +409,27 @@ swap:   move.l  page,%d0
 | screen x = 160 + x/z, screen y = 90 - y/z.  Most boxes off the sides are found with a comparison and need no division.
 scene:
         movem.l %a4/%a5,-(%sp)
-        move.w  G_draw_page(%a4),%d0    | the page that flip will turn to
-        eor.w   #1,%d0
+        clr.w   special
+        cmp.w   #1,G_in_gateway(%a4)
+        bne.s   1f
+        move.w  #-1,special             | through the gate: only count the layers
+        lea     G_wall_left(%a4),%a3
+        bra     6f
+1:
+        clr.w   G_rects_added(%a4)
+        move.w  G_draw_page(%a4),%d0    | the page that flip will turn to, if it does
+        moveq   #1,%d1
+        cmp.w   #99,G_frame_sync(%a4)
+        bne.s   1f
+        moveq   #0,%d1
+1:      eor.w   %d1,%d0
         bne.s   1f
         move.w  G_page2_seg(%a4),%d0
         bra.s   2f
 1:      move.w  G_page1_seg(%a4),%d0
 2:      bsr     surface_of
         move.l  %a0,page
+        move.w  mode,mode_before
         clr.w   mode
         tst.w   stray_high
         beq.s   1f
@@ -385,6 +437,8 @@ scene:
 1:
         move.l  %a0,%a2
         lea     G_wall_left(%a4),%a3
+        cmp.w   #99,G_frame_sync(%a4)   | the interrupt draws these two when it turns the page
+        beq     5f
 | sky and ground.  They cover whole words, so the blitter needs no old picture, only D.
         move.w  W_BOTTOM(%a3),%d0
         ext.l   %d0
@@ -405,15 +459,17 @@ scene:
         lea     sky,%a0
         lea     2(%a2),%a1
         move.w  %d0,%d2
+        tst.w   mode_before             | the first picture after a tunnel is still drawn without colour 0, and the sky is just that
+        bne.s   1f
         bsr     band
-        lea     ground,%a0
+1:      lea     ground,%a0
         move.w  %d4,%d0
         mulu    #LINE,%d0
         lea     2(%a2,%d0.l),%a1
         move.w  #VIEW,%d2
         sub.w   %d4,%d2
         bsr     band
-        blitwait
+5:      blitwait
 | the ten lines on the ground; the game has moved them
         lea     G_ground_line_z(%a4),%a0
         move.w  W_BOTTOM(%a3),%d4
@@ -444,8 +500,15 @@ scene:
 3:      dbra    %d7,1b
 | the enemies, sorted by the game: the farthest first
         move.l  #game_memory+G_object_blits,next_sprite
-        clr.w   layer_now
-        bsr     threshold
+6:      clr.w   layer_now
+1:      move.w  G_layer(%a4),%d0        | after a tunnel the first picture begins with a later layer
+        cmp.w   layer_now,%d0
+        ble.s   1f
+        movem.l %d7/%a3/%a4,-(%sp)
+        bsr     sprites
+        movem.l (%sp)+,%d7/%a3/%a4
+        bra.s   1b
+1:      bsr     threshold
 | the boxes, far to near
         moveq   #0,%d0
         move.w  G_near_wall(%a4),%d0
@@ -496,7 +559,8 @@ band:   tst.w   %d2                     | d2 lines at a1 in the two patterns at 
 run:    subq.w  #1,%d7
         move.w  %d7,-(%sp)
 box:    cmp.w   #0xe000,W_SKIP(%a0)     | the gate, hidden until all targets are gone
-        beq     next
+        beq     gated
+plain_box:
         move.w  W_Z(%a0),%d7
         move.w  %d7,%d2
         add.w   %d2,%d2
@@ -567,12 +631,129 @@ box:    cmp.w   #0xe000,W_SKIP(%a0)     | the gate, hidden until all targets are
         bsr     new_colour
 1:      move.l  2(%a5),%d2
         move.l  page,%a4
-        bsr.s   fill
+        tst.w   special
+        bne     special_box
+        bsr     fill
 next:   addq.l  #2,%a0
         lea     16(%a3),%a3
         subq.w  #1,(%sp)
         bpl     box
         addq.l  #2,%sp
+        rts
+
+| The exit gate.  Far away or close it is an opening with a way into the tunnel, in between one box, as in the original.
+gated:  cmp.w   #-1,game_memory+G_targets_destroyed
+        bne     next
+        move.w  W_LEFT_HI(%a0),%d0
+        beq.s   1f
+        addq.w  #1,%d0
+        bne     not_gate
+        tst.w   (%a0)
+        bpl     not_gate
+        bra.s   2f
+1:      tst.w   (%a0)
+        bmi     not_gate
+2:      move.w  W_Z(%a0),%d7
+        move.w  %d7,%d2
+        add.w   %d2,%d2
+        move.w  (%a1,%d2.w),%d3
+        cmp.w   #218,%d3
+        bge.s   3f
+        cmp.w   #93,%d3
+        bgt     not_gate
+3:      tst.w   special
+        bmi     at_gate
+        movem.l %d0-%d7/%a0-%a5,-(%sp)
+1:      cmp.w   layer_z,%d7             | does something fly behind it?
+        bge.s   2f
+        move.l  %a0,-(%sp)
+        bsr     sprites
+        bsr     threshold
+        move.l  (%sp)+,%a0
+        bra.s   1b
+2:      bsr.s   gate_place
+        jbsr    project_gate            | the game's own; it ends in L18c5
+        movem.l (%sp)+,%d0-%d7/%a0-%a5
+        bra     next
+not_gate:
+        move.w  #1,game_memory+G_rects_added
+        bra     plain_box
+gate_place:                             | registers for the game: a0 is the box
+        lea     game_memory,%a4
+        lea     0x7fff(%a4),%a5
+        addq.l  #1,%a5
+        move.l  %a4,%a1
+        moveq   #0,%d3
+        moveq   #0,%d4
+        moveq   #0,%d5
+        moveq   #0,%d6
+        sub.l   %a4,%a0
+        move.w  %a0,%d3
+        move.w  %d3,%d6
+        add.w   #G_wall_bottom-G_wall_left,%d6
+        move.w  #G_rect_list,%d4
+        rts
+at_gate:                                | through it: into the tunnel, and from there to main_loop
+        lea     18(%sp),%sp             | count of boxes, return from run, a4 and a5, return from scene
+        lea     game_memory,%a4
+        move.w  layer_now,G_layer(%a4)
+        clr.w   G_rects_added(%a4)
+        lea     G_wall_left+18(%a4),%a0
+        bsr.s   gate_place
+        jra     project_gate
+| The picture in which you reach the gate: the original counts one rectangle too few, so that each box is drawn where the next one
+| belongs, and the last not at all.  The first to wait is the last of the gate's.
+special_box:
+        bmi     next
+        subq.w  #1,special
+        beq.s   1f
+        movem.l pending,%d3/%d4/%d7/%a5
+        movem.l %a0/%a1,-(%sp)
+        move.w  pending+16,%a0
+        move.w  %d6,pending+16
+        movem.l %d0/%d1/%d2/%d5,pending
+        move.l  %d3,%d0
+        move.l  %d4,%d1
+        move.l  %d7,%d2
+        move.l  %a5,%d5
+        move.w  %a0,%d6
+        movem.l (%sp)+,%a0/%a1
+        move.w  #2,special
+        bsr     fill
+        bra     next
+1:      movem.l %d0/%d1/%d2/%d5,pending
+        move.w  %d6,pending+16
+        move.w  #2,special
+        movem.l %d0-%d7/%a0-%a5,-(%sp)
+        lea     game_memory+G_rect_list+800,%a0
+        moveq   #1,%d1
+        bsr     gate_rects
+        movem.l (%sp)+,%d0-%d7/%a0-%a5
+        bra     next
+| the gate's rectangles are listed up to d4
+L18c5:  lea     game_memory+G_rect_list,%a0
+        moveq   #0,%d1
+        move.w  %d4,%d1
+        sub.w   #G_rect_list-10,%d1
+        divu    #10,%d1
+        cmp.w   game_memory+G_rects_added,%d1
+        beq.s   gate_rects
+        subq.w  #1,%d1
+        move.w  #1,special
+gate_rects:                             | d1 rectangles at a0, onto the page of the scenery
+        movem.l clip_x0,%d4/%d5
+        movem.l %d4/%d5,-(%sp)
+        move.l  dest,-(%sp)
+        move.l  page,dest
+        clr.l   clip_x0
+        move.l  #319*0x10000+VIEW-1,clip_x1
+        clr.w   mode
+        moveq   #0,%d4
+        moveq   #0,%d5
+        jbsr    gfx_09
+        move.l  (%sp)+,dest
+        movem.l (%sp)+,%d0/%d1
+        movem.l %d0/%d1,clip_x0
         rts
 
 | Fill a rectangle on the page at a4: d0 left, d1 right (not in it), d6 top, d5 lines, d2 pattern of plane 0 : plane 1.
@@ -683,7 +864,11 @@ threshold:
         rts
 | draw it: one picture, or two
 sprites:
-        lea     game_memory,%a0
+        tst.w   special
+        bpl.s   3f
+        addq.w  #2,layer_now
+        rts
+3:      lea     game_memory,%a0
         moveq   #0,%d0
         move.w  layer_now,%d0
         addq.w  #2,layer_now
@@ -781,9 +966,63 @@ forget_stray:
         movem.l (%sp)+,%d0-%d3/%a0-%a2
         rts
 
+| Everywhere else the game waits for the display interrupt here.  Changes no registers.
+wait_sync:
+        cmp.w   #99,G_frame_sync(%a4)
+        beq     9f
+        movem.l %d0-%d7/%a0-%a3,-(%sp)
+        blitwait
+        .globl  waiting
+waiting:
+        tst.w   G_no_flip(%a4)
+        bne.s   2f
+        bsr     show_drawn
+        tst.w   flying
+        ble.s   1f
+        bsr     vblank
+3:      cmp.w   #TUNNEL_PACE,fields
+        blt.s   3b
+        clr.w   fields
+1:      move.w  mode,-(%sp)
+        bsr     turn
+        tst.w   G_in_tunnel(%a4)
+        beq.s   1f
+        lea     game_memory+G_rect_tunnel_back,%a0
+        moveq   #1,%d1
+        moveq   #0,%d4
+        moveq   #0,%d5
+        jbsr    gfx_09
+1:      move.w  (%sp)+,mode
+        bra.s   4f
+2:      tst.w   flying                  | only a wait of one field: five of ours are as long as six of the Mindset's
+        ble.s   4f
+        addq.w  #1,sixth
+        cmp.w   #6,sixth
+        blt.s   1f
+        clr.w   sixth
+        bra.s   4f
+1:      bsr     vblank
+4:      move.w  #99,G_frame_sync(%a4)
+        tst.w   flying
+        ble.s   1f
+        bsr     read_stick              | the tunnel and the screens that wait for a button have only this place
+1:      bsr.s   test_sound
+        movem.l (%sp)+,%d0-%d7/%a0-%a3
+9:      rts
 | wait_flip, and what the display interrupt did: turn to the other page, run the sound engine once
-flip:   move.w  #99,G_frame_sync(%a4)
-        move.w  G_draw_page(%a4),%d0
+flip:   cmp.w   #99,G_frame_sync(%a4)
+        beq.s   9b
+        move.w  #99,G_frame_sync(%a4)
+        bsr.s   turn
+test_sound:
+        tst.w   flying
+        bgt.s   1f
+        move.w  #6,G_sound_divider(%a4) | in the test, once a picture
+        movem.l %d0-%d6/%a1,-(%sp)
+        jbsr    sound_tick
+        movem.l (%sp)+,%d0-%d6/%a1
+1:      rts
+turn:   move.w  G_draw_page(%a4),%d0
         eor.w   #1,%d0
         move.w  %d0,G_draw_page(%a4)
         bne.s   1f
@@ -796,13 +1035,7 @@ flip:   move.w  #99,G_frame_sync(%a4)
         clr.l   clip_x0
         move.l  #319*0x10000+VIEW-1,clip_x1
         clr.w   mode
-        tst.w   flying
-        bne.s   1f
-        move.w  #6,G_sound_divider(%a4) | in the test, once a picture
-        movem.l %d0-%d6/%a1,-(%sp)
-        jbsr    sound_tick
-        movem.l (%sp)+,%d0-%d6/%a1
-1:      rts
+        rts
 
 | ==== the Mindset's graphics calls ====
 surface_of:                             | segment d0 to our page a0
@@ -836,9 +1069,23 @@ gfx_14: move.w  %d4,clip_x0
         move.w  %d5,clip_x1
         move.w  %d1,clip_y0
         move.w  %d2,clip_y1
-gfx_11: rts
+        rts
+gfx_15: moveq   #0,%d4
+        moveq   #0,%d5
+        move.w  clip_x0,%d4
+        move.w  clip_x1,%d5
+        move.w  clip_y0,%d1
+        move.w  clip_y1,%d2
+        rts
+gfx_11: movem.l %d0-%d7/%a0-%a3,-(%sp)
+        blitwait
+        bsr     show_drawn
+        movem.l (%sp)+,%d0-%d7/%a0-%a3
+        rts
 gfx_0a: movem.l %d0-%d2/%a1,-(%sp)      | colours d2.. from a0, d1 of them
         lea     cop_colours+2,%a1
+        tst.w   %d1
+        ble.s   2f                      | the border only: here it is always colour 0
 1:      cmp.w   #4,%d2
         bge.s   2f
         move.w  (%a0)+,%d0
@@ -889,6 +1136,19 @@ gfx_1e: movem.l %d0-%d6/%a4/%a5,-(%sp)  | the whole picture in pattern bx
 gfx_09: tst.w   %d1
         ble     9f
         movem.l %d0-%d6/%a3-%a5,-(%sp)
+        move.l  %a0,%d0
+        btst    #0,%d0
+        beq.s   2f
+        lea     odd_rects,%a3           | the panel's eight and one more are at odd addresses
+        move.w  %d1,%d2
+        mulu    #5,%d2
+        subq.w  #1,%d2
+1:      jbsr    odd_load
+        move.w  %d7,(%a3)+
+        addq.l  #2,%a0
+        dbra    %d2,1b
+        lea     odd_rects,%a0
+2:
         move.l  %a0,%a3
         move.w  %d1,-(%sp)
         move.w  %d4,-(%sp)
@@ -986,6 +1246,215 @@ odd_fill:
         move.w  %d5,BLTSIZE(%a6)
         lea     ROW(%a4),%a4
         dbra    %d6,1b
+        rts
+
+| ---- lines: d1 points at a0 (x, y), moved by d4, d5, in colour d2; the high byte of d2 is 2 for one line on to the next, 3 for pairs ----
+gfx_0d: movem.l %d0-%d7/%a0-%a5,-(%sp)
+        move.l  %a0,%a4
+        move.w  %d2,%d3
+        and.w   #3,%d3
+        mulu    #0x5555,%d3
+        move.w  %d3,one_rect
+        move.w  %d4,line_move
+        move.w  %d5,line_move+2
+        moveq   #4,%d3
+        btst    #8,%d2
+        beq.s   1f
+        moveq   #8,%d3
+1:      move.w  %d3,line_step
+        lsr.w   #2,%d3
+        move.w  %d1,-(%sp)
+2:      cmp.w   #2,(%sp)
+        blt     9f
+        movem.w (%a4),%d0-%d3
+        add.w   line_step,%a4
+        movem.w line_move,%d4/%d5
+        add.w   %d4,%d0
+        add.w   %d4,%d2
+        add.w   %d5,%d1
+        add.w   %d5,%d3
+| all of it on one side of the window?
+        cmp.w   clip_x0,%d0
+        bge.s   3f
+        cmp.w   clip_x0,%d2
+        blt     8f
+3:      cmp.w   clip_x1,%d0
+        ble.s   3f
+        cmp.w   clip_x1,%d2
+        bgt     8f
+3:      cmp.w   clip_y0,%d1
+        bge.s   3f
+        cmp.w   clip_y0,%d3
+        blt     8f
+3:      cmp.w   clip_y1,%d1
+        ble.s   3f
+        cmp.w   clip_y1,%d3
+        bgt     8f
+3:      cmp.w   %d0,%d2
+        beq.s   4f
+        cmp.w   %d1,%d3
+        bne.s   slanted
+4:      cmp.w   %d0,%d2                 | level or upright: a thin rectangle
+        bge.s   3f
+        exg     %d0,%d2
+3:      cmp.w   %d1,%d3
+        bge.s   3f
+        exg     %d1,%d3
+3:      sub.w   %d0,%d2
+        addq.w  #1,%d2
+        sub.w   %d1,%d3
+        addq.w  #1,%d3
+        lea     one_rect,%a0
+        movem.w %d0-%d3,2(%a0)
+        moveq   #1,%d1
+        moveq   #0,%d4
+        moveq   #0,%d5
+        jbsr    gfx_09
+8:      move.w  line_step,%d0
+        lsr.w   #2,%d0
+        sub.w   %d0,(%sp)
+        bra     2b
+9:      addq.l  #2,%sp
+        movem.l (%sp)+,%d0-%d7/%a0-%a5
+        rts
+| dot by dot, by the same steps as the original's model
+slanted:
+        blitwait
+        move.w  #1,%a2
+        move.w  %d2,%d4
+        ext.l   %d4
+        move.w  %d0,%d7
+        ext.l   %d7
+        sub.l   %d7,%d4
+        bpl.s   1f
+        neg.l   %d4
+        move.w  #-1,%a2
+1:      move.w  #1,%a3
+        move.w  %d3,%d5
+        ext.l   %d5
+        move.w  %d1,%d7
+        ext.l   %d7
+        sub.l   %d7,%d5
+        bpl.s   1f
+        neg.l   %d5
+        move.w  #-1,%a3
+1:      neg.l   %d5
+        move.l  %d4,%d6
+        add.l   %d5,%d6
+1:      cmp.w   clip_x0,%d0
+        blt.s   3f
+        cmp.w   clip_x1,%d0
+        bgt.s   3f
+        cmp.w   clip_y0,%d1
+        blt.s   3f
+        cmp.w   clip_y1,%d1
+        bgt.s   3f
+        move.w  %d1,%d7
+        add.w   %d7,%d7
+        lea     rows,%a0
+        move.w  (%a0,%d7.w),%d7
+        move.l  dest,%a0
+        lea     2(%a0,%d7.w),%a0
+        move.w  %d0,%d7
+        lsr.w   #3,%d7
+        add.w   %d7,%a0
+        move.w  %d0,%d7
+        not.w   %d7
+        bset    %d7,(%a0)
+        btst    #0,one_rect+1
+        bne.s   2f
+        bclr    %d7,(%a0)
+2:      bset    %d7,ROW(%a0)
+        btst    #1,one_rect+1
+        bne.s   3f
+        bclr    %d7,ROW(%a0)
+3:      cmp.w   %d0,%d2
+        bne.s   3f
+        cmp.w   %d1,%d3
+        beq     8b
+3:      move.l  %d6,%d7
+        add.l   %d7,%d7
+        cmp.l   %d5,%d7
+        blt.s   3f
+        add.l   %d5,%d6
+        add.w   %a2,%d0
+3:      cmp.l   %d4,%d7
+        bgt.s   1b
+        add.l   %d4,%d6
+        add.w   %a3,%d1
+        bra   1b
+
+| ---- filled ellipses: d1 of them at a0 (x, y, half width, half height and four more), moved by d4, d5; one colour, the low byte of d2 ----
+gfx_1a: movem.l %d0-%d7/%a0-%a5,-(%sp)
+        and.w   #3,%d2
+        mulu    #0x5555,%d2
+        move.w  %d2,one_rect
+        move.l  %a0,%a4
+        move.w  %d1,-(%sp)
+1:      lea     oval,%a5                | they are at odd addresses
+        moveq   #3,%d2
+        move.l  %a4,%a0
+2:      jbsr    odd_load
+        move.w  %d7,(%a5)+
+        addq.l  #2,%a0
+        dbra    %d2,2b
+        movem.w oval,%d0-%d3
+        lea     16(%a4),%a4
+        add.w   %d4,%d0
+        add.w   %d5,%d1
+        movem.w %d0/%d1,oval
+        move.w  %d3,%a3                 | the row, from the outermost
+        add.w   %d2,%d2
+        addq.w  #1,%d2                  | twice the width and one
+        add.w   %d3,%d3
+        addq.w  #1,%d3
+        movem.w %d2/%d3,oval+4
+        moveq   #0,%d6                  | half this row
+2:      movem.w oval+4,%d2/%d3
+        move.w  %a3,%d7                 | a dot x is in it while (2x h)2 <= (w h)2 - (2y w)2
+        add.w   %d7,%d7
+        mulu    %d2,%d7
+        mulu    %d7,%d7
+        move.w  %d2,%d0
+        mulu    %d3,%d0
+        mulu    %d0,%d0
+        sub.l   %d7,%d0
+3:      move.w  %d6,%d7
+        addq.w  #1,%d7
+        add.w   %d7,%d7
+        mulu    %d3,%d7
+        mulu    %d7,%d7
+        cmp.l   %d0,%d7
+        bhi.s   4f
+        addq.w  #1,%d6
+        bra.s   3b
+4:      movem.w oval,%d0/%d1
+        sub.w   %d6,%d0
+        move.w  %d6,%d2
+        add.w   %d2,%d2
+        addq.w  #1,%d2
+        sub.w   %a3,%d1
+        moveq   #1,%d3
+        lea     one_rect,%a0
+        movem.w %d0-%d3,2(%a0)
+        moveq   #1,%d1
+        movem.l %d4/%d5,-(%sp)
+        moveq   #0,%d4
+        moveq   #0,%d5
+        jbsr    gfx_09
+        lea     one_rect,%a0
+        move.w  oval+2,%d0
+        add.w   %a3,%d0
+        move.w  %d0,4(%a0)
+        jbsr    gfx_09
+        movem.l (%sp)+,%d4/%d5
+        subq.w  #1,%a3
+        move.w  %a3,%d0
+        bpl.s   2b
+        subq.w  #1,(%sp)
+        bne     1b
+        addq.l  #2,%sp
+        movem.l (%sp)+,%d0-%d7/%a0-%a5
         rts
 
 | ---- pictures: d1 of them at a0, moved by d4, d5; d2 bit 0 upside down ----
@@ -1101,19 +1570,36 @@ found:  move.w  28(%a4),%d3             | lines
         moveq   #15,%d7
         and.w   %d4,%d7                 | shift
         asr.w   #4,%d4                  | first word, from -1
-        moveq   #0,%d0                  | words left out of every row
-        cmp.w   #-1,%d4
+        moveq   #-1,%d1
+        move.w  #21,past_word
+        clr.w   edged
+        tst.w   clip_x0
+        bne.s   2f
+        cmp.w   #319,clip_x1
+        beq.s   3f
+        cmp.l   #scope,dest             | too wide does no harm there
+        beq.s   3f
+2:      move.w  #1,edged                | a window: whole words here, single dots in keep_edges
+        move.w  clip_x0,%d1
+        lsr.w   #4,%d1
+        subq.w  #1,%d1
+        move.w  clip_x1,%d0
+        lsr.w   #4,%d0
+        addq.w  #1,%d0
+        move.w  %d0,past_word
+3:      moveq   #0,%d0                  | words left out of every row
+        cmp.w   %d1,%d4
         bge.s   1f
-        moveq   #-1,%d0
+        move.w  %d1,%d0
         sub.w   %d4,%d0
-        moveq   #-1,%d4
+        move.w  %d1,%d4
         sub.w   %d0,%d2
         ble     9f
         add.w   %d0,%a0
         add.w   %d0,%a0
         add.w   %d0,%a1
         add.w   %d0,%a1
-1:      moveq   #21,%d1
+1:      move.w  past_word,%d1
         sub.w   %d4,%d1                 | words to the right guard
         cmp.w   %d2,%d1
         bge.s   1f
@@ -1121,13 +1607,16 @@ found:  move.w  28(%a4),%d3             | lines
         sub.w   %d1,%d0
         move.w  %d1,%d2
 1:      tst.w   %d2
-        ble.s   9f
+        ble     9f
         add.w   %d0,%d0                 | modulo of the source
         move.l  dest,%a2
         add.w   %d5,%d5
         lea     rows,%a5
         add.w   (%a5,%d5.w),%a2
-        add.w   %d4,%d4
+        tst.w   edged
+        beq.s   1f
+        bsr     keep_edges
+1:      add.w   %d4,%d4
         lea     2(%a2,%d4.w),%a2
         moveq   #ROW,%d1
         sub.w   %d2,%d1
@@ -1157,7 +1646,78 @@ found:  move.w  28(%a4),%d3             | lines
         move.l  %a2,BLTCPT(%a6)
         move.l  %a2,BLTDPT(%a6)
         move.w  %d3,BLTSIZE(%a6)
+        tst.w   edged
+        bne     give_edges
 9:      rts
+| Up to three columns of words around the window's sides are kept, d3 lines from line a2, and then the dots outside put back.
+keep_edges:
+        movem.l %d0-%d4/%d7/%a0-%a3,-(%sp)
+        blitwait
+        lea     edges,%a0
+        add.w   %d3,%d3                 | planes
+        move.w  %d3,(%a0)+
+        lea     2(%a2),%a2
+        lea     left_mask,%a3
+        move.w  clip_x0,%d0
+        beq.s   2f
+        moveq   #15,%d1
+        and.w   %d0,%d1
+        add.w   %d1,%d1
+        move.w  (%a3,%d1.w),%d1
+        lsr.w   #4,%d0
+        add.w   %d0,%d0
+        beq.s   1f
+        moveq   #-1,%d2
+        subq.w  #2,%d0
+        bsr.s   8f
+        addq.w  #2,%d0
+1:      move.w  %d1,%d2
+        not.w   %d2
+        bsr.s   8f
+2:      move.w  clip_x1,%d0
+        cmp.w   #319,%d0
+        beq.s   3f
+        moveq   #15,%d1
+        and.w   %d0,%d1
+        add.w   %d1,%d1
+        move.w  right_mask-left_mask(%a3,%d1.w),%d2
+        not.w   %d2
+        lsr.w   #4,%d0
+        add.w   %d0,%d0
+        bsr.s   8f
+3:      clr.l   (%a0)
+        movem.l (%sp)+,%d0-%d4/%d7/%a0-%a3
+        rts
+8:      lea     (%a2,%d0.w),%a1         | one column: where, which dots, the words
+        move.l  %a1,(%a0)+
+        move.w  %d2,(%a0)+
+        move.w  %d3,%d4
+        subq.w  #1,%d4
+9:      move.w  (%a1),%d7
+        and.w   %d2,%d7
+        move.w  %d7,(%a0)+
+        lea     ROW(%a1),%a1
+        dbra    %d4,9b
+        rts
+give_edges:
+        blitwait
+        lea     edges,%a0
+        move.w  (%a0)+,%d3
+        subq.w  #1,%d3
+1:      move.l  (%a0)+,%d0
+        beq.s   3f
+        move.l  %d0,%a1
+        move.w  (%a0)+,%d2
+        not.w   %d2
+        move.w  %d3,%d4
+2:      move.w  (%a1),%d0
+        and.w   %d2,%d0
+        or.w    (%a0)+,%d0
+        move.w  %d0,(%a1)
+        lea     ROW(%a1),%a1
+        dbra    %d4,2b
+        bra.s   1b
+3:      rts
 
 | the scanner's picture is in Amiga form already: 80 x 40, onto the panel
 copy_scope:
@@ -2308,6 +2868,113 @@ stopped:
 halted: bra.s   halted
 
 | ---- text ----
+| the Mindset's: set the cursor (d2: row, column) on a page; write the letter d0 in colour d3
+text_02:
+        move.w  %d2,cursor
+        rts
+text_0e:
+        movem.l %d0-%d4/%a0-%a2,-(%sp)
+        blitwait
+        lea     page_a,%a1
+        move.w  %d3,%d4
+        lsr.w   #8,%d4
+        cmp.w   #3,%d4
+        bne.s   1f
+        lea     page_b,%a1
+1:      moveq   #0,%d1
+        move.b  cursor,%d1
+        mulu    #8*LINE,%d1
+        add.l   %d1,%a1
+        moveq   #0,%d1
+        move.b  cursor+1,%d1
+        lea     2(%a1,%d1.w),%a1
+        addq.b  #1,cursor+1
+        and.w   #0x7f,%d0
+        sub.w   #32,%d0
+        lsl.w   #3,%d0
+        lea     font,%a0
+        add.w   %d0,%a0
+        moveq   #7,%d0
+1:      move.b  (%a0)+,%d1
+        moveq   #0,%d2
+        btst    #0,%d3
+        beq.s   2f
+        move.b  %d1,%d2
+2:      move.b  %d2,(%a1)
+        moveq   #0,%d2
+        btst    #1,%d3
+        beq.s   2f
+        move.b  %d1,%d2
+2:      move.b  %d2,ROW(%a1)
+        lea     LINE(%a1),%a1
+        dbra    %d0,1b
+        movem.l (%sp)+,%d0-%d4/%a0-%a2
+        rts
+| Take one dot from the page in segment d3 to the page in d6: x d0, y d1 is d2.  Changes nothing else.
+merge:  movem.l %d0-%d3/%a0/%a1,-(%sp)
+        lea     rows,%a0
+        add.w   %d2,%d2
+        move.w  (%a0,%d2.w),%d2
+        move.w  %d0,%d1
+        lsr.w   #3,%d1
+        add.w   %d1,%d2
+        addq.w  #2,%d2
+        not.w   %d0
+        cmp.w   #0xb800,%d3
+        beq.s   1f
+        lea     page_b,%a0
+        lea     page_a,%a1
+        bra.s   2f
+1:      lea     page_a,%a0
+        lea     page_b,%a1
+2:      add.w   %d2,%a0
+        add.w   %d2,%a1
+        moveq   #1,%d1
+1:      btst    %d0,(%a0)
+        beq.s   2f
+        bset    %d0,(%a1)
+        bra.s   3f
+2:      bclr    %d0,(%a1)
+3:      lea     ROW(%a0),%a0
+        lea     ROW(%a1),%a1
+        dbra    %d1,1b
+        movem.l (%sp)+,%d0-%d3/%a0/%a1
+        rts
+
+| ---- keys in the game: Esc starts again, space changes the weapon, Return the scanner, P the crosshair ----
+key_peek:                               | Z set: none
+        move.w  key_char,%d0
+        rts
+key_get:
+        move.w  key_char,%d0
+        beq.s   key_get
+        clr.w   key_char
+        rts
+keyboard:
+        btst    #3,0xbfed01
+        beq.s   9f
+        move.b  0xbfec01,%d1
+        or.b    #0x40,0xbfee01          | say that it was read, for at least 85 microseconds
+        move.w  #150,%d0
+1:      dbra    %d0,1b
+        and.b   #0xbf,0xbfee01
+        not.b   %d1
+        ror.b   #1,%d1
+        bmi.s   9f                      | let go
+        cmp.b   #0x78,%d1
+        bcc.s   9f
+        lea     game_keys,%a0
+1:      move.b  (%a0)+,%d0
+        beq.s   2f
+        cmp.b   (%a0)+,%d1
+        bne.s   1b
+2:      and.w   #0xff,%d0
+        bne.s   3f
+        moveq   #46,%d0                 | any other key
+3:      move.w  %d0,key_char
+9:      rts
+game_keys: .byte 0x20,0x40,0x70,0x19,0x0d,0x44,0x1b,0x45,0,0
+
 print:  move.b  (%a0)+,%d0              | a line starts with its row; text goes on at a3
         beq.s   3f
         cmp.b   #10,%d0
@@ -2410,7 +3077,7 @@ count:  .incbin "battle.bin"
         .equ    track,count+10
         .equ    sums,track+MOST
         .equ    font,sums+MOST*4
-        .equ    pages,font+512
+        .equ    pages,font+768
         .equ    game_memory,pages+32000
         .balign 4
         .bss
@@ -2501,11 +3168,23 @@ picture_bytes: .space 2
 first_mask: .space 2
 last_mask: .space 2
 odd_dots: .space 2
+one_rect: .space 10
+odd_rects: .space 80
+line_move: .space 4
+line_step: .space 2
+past_word: .space 2
+edged:  .space  2
+mode_before: .space 2
+oval:   .space  8
+pending: .space 18
+special: .space 2                       | -1 count layers only, 1 and 2 boxes one place late
+cursor: .space  2
+key_char: .space 2
+        .globl  key_char,stick,front,cop_colours
+sixth:  .space  2
+edges:  .space  3*(6+2*2*150)+6
         .balign 4
 buffers: .space BLOCKS*64
-waves:  .space  65*256
-hiss:   .space  HISS
-white:  .space  HISS
         .balign 4
 scratch: .space 12000
 cache:  .space  CACHE

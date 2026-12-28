@@ -3,6 +3,7 @@
  * SOUNDS=1: plays the game's 23 sounds one after another instead of comparing pictures.  WAV=dir: keeps what is heard, amiga.wav and model.wav.
  * TITLE=title_ref.bin: compares the title's two pictures and its music instead, then presses fire and flies.
  * PRESS=1 or 2 with it: only ends the title with fire or the mouse button, and says what comes next.
+ * JOURNEY=journey.bin: compares a whole game (gate, tunnel, next sector, new game, crash) instead.  GO=n goes on past n differences, SAY=1 tells more.
  * FLY=n: afterwards flies freely for n fields.
  * symbols: output of m68k-elf-nm.  This knows the 68000 instructions and the blitter modes the program uses, not a whole Amiga. */
 #include <stdio.h>
@@ -15,7 +16,7 @@ typedef uint8_t u8;typedef uint16_t u16;typedef uint32_t u32;typedef int8_t s8;t
 #undef C
 #define LOAD 0x20000
 #define LOW 0xa280
-#define HIGH 0x1e400
+#define HIGH 0x1ed00
 static u8 M[0x80000];static u32 D[8],A[8],PC,opc;static int X,N,Z,V,C;static u16 K[0x100];static long count,blits,blit_words;
 static struct{u32 a;char n[40];}sym[6000];static int nsym;static long hot[6000];static int trace;static u32 gm;
 static struct{u32 a;char n[40];}var[4000];static int nvar;
@@ -50,7 +51,7 @@ static u32 rd(u32 a,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0
   if(a>=0xbfd000&&a<0xbfe002){if(a==0xbfd600)return timer>>16&255;if(a==0xbfd500)return timer>>8&255;if(a==0xbfd400)return timer&255;return a==0xbfe001&&button?button==2?0xbf:0x7f:0xff;}
   if(a==0xbfed01)return key?8:0;if(a==0xbfec01){int k=key;key=0;return k;}if(a==0xbfee01)return 0;
   stop("read outside");return 0;}
-static void wr(u32 a,u32 v,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0x80000){if(a<LOAD&&a>=0x100&&(a<0x1000||a+n>0x18000))stop("write below the program");
+static void wr(u32 a,u32 v,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0x80000){if(a<LOAD&&a>=0x100&&(a<0x1000||a+n>LOAD))stop("write below the program");
     if(trace>1&&a>=gm&&a<gm+HIGH-LOW)printf("w%d %05x %0*x  %s\n",n,(n==1?(a^1):a)-gm+LOW,2*n,v&(n==4?~0u:(1u<<8*n)-1),where(opc));
     for(int i=0;i<n;i++)M[a+i]=v>>8*(n-1-i);return;}
   if(a>=0xdff000&&a<0xdff200){a&=0x1fe;if(n==1)stop("byte to a chip");if(n==4){wr(0xdff000+a,v>>16,2);wr(0xdff002+a,v&0xffff,2);return;}
@@ -158,12 +159,31 @@ static void title(const char*file){static u8 want[2][64000],d[64000];u16 col[32]
   np[0]=np[1]=0;key=0x7f;while(PC!=main_){interrupts();step();}csp_init();
   for(long t=tick+13000L*400;tick<t;){button=tick/13000%7<3;interrupts();if(PC==sw)sound_write();step();if(PC==halt)stop("the program gave up");}
   compare("flight",1,np[1]/48000.-.2);exit(bad||bad2);}
+/* JOURNEY=journey.bin: from the battle's sector through the gate and the tunnel into the next one, a new game, a death, and so on, beside the
+ * original's record of the same journey (capture.c says what is in it).  Everything is compared wherever the original waited for the display. */
+static int next16(FILE*f){int a=fgetc(f);return a<<8|fgetc(f);}
+static void journey(const char*file){static u8 im[HIGH-LOW+32000];FILE*f=fopen(file,"rb");if(!f)stop("no journey.bin");
+  u32 at[3]={0,S("arrived"),S("waiting")},halt=S("halted"),pg[2]={S("page_a"),S("page_b")},st=S("stick"),key=S("key_char"),front=S("front"),cop=S("cop_colours"),ml=S("main_loop");int say=getenv("SAY")?atoi(getenv("SAY")):0;
+  while(PC!=ml){interrupts();step();}wr(S("flying"),0xffff,2);long n=0,bads=0,tunnel=0,tunnels=0,slow=0,last=count;
+  for(int type;(type=next16(f));n++){if(type<0||feof(f))stop("the record breaks off");int stick=next16(f),k=next16(f),active=next16(f),col[4],poke[16];for(int i=0;i<4;i++)col[i]=next16(f);int pokes=next16(f);for(int i=0;i<2*pokes;i++)poke[i]=next16(f);
+    for(int m=next16(f);m--;){int i=next16(f);im[2*i]=fgetc(f);im[2*i+1]=fgetc(f);}
+    while(PC!=at[1]&&PC!=at[2]){interrupts();step();if(count-last>40000000)stop("nothing happens");if(PC==halt)stop("the program gave up");}
+    int bad=0;if(PC!=at[type]){printf("event %ld: a %s, should be a %s\n",n,type==1?"wait":"picture",type==1?"picture":"wait");exit(2);}
+    long took=count-last;last=count;if(type==2&&mw(gm+0x54bc)){tunnel+=took;tunnels++;if(took>slow)slow=took;}
+    if(say)printf("event %ld type %d sector %d state %d: %ld instructions\n",n,type,(s16)mw(gm+0x556a),mw(gm+0x54d0),took);
+    for(u32 i=0;i<HIGH-LOW;i+=2)if(memcmp(im+i,M+gm+i,2)&&!own(i)&&bad++<20)printf("event %ld: DS:%04x %s is %04x, should be %04x\n",n,i,name(i),mw(gm+i),im[i]<<8|im[i+1]);
+    for(int g=0;g<2;g++)for(int y=0;y<400;y++)for(int x=0;x<40;x++){int w=im[HIGH-LOW+g*16000+y*40+x],h=M[pg[g]+y*44+2+x];if(w!=h&&bad++<20)printf("event %ld: page %d (%s) line %d plane %d byte %d is %02x, should be %02x\n",n,g,g==active?"shown":"hidden",y/2,y&1,x,h,w);}
+    if(rd(front,4)!=pg[active]&&n&&++bad)printf("event %ld: the other page is shown\n",n);
+    for(int i=0;i<4;i++)if(mw(cop+2+4*i)!=tv(col[i])&&++bad)printf("event %ld: colour %d is %03x, should be %03x\n",n,i,mw(cop+2+4*i),tv(col[i]));
+    if(bad){bads++;if(bads>=(getenv("GO")?atoi(getenv("GO")):1)){printf("journey: %d words or bytes wrong at event %ld\n",bad,n);exit(2);}}
+    wr(st,stick,2);if(k)wr(key,k,2);for(int i=0;i<pokes;i++)wr(gm+poke[2*i],poke[2*i+1],2);step();}
+  printf("journey: %ld events, %ld wrong; %ld pictures of the tunnel, %ld instructions each, most %ld\n",n,bads,tunnels,tunnel/(tunnels?tunnels:1),slow);exit(bads!=0);}
 int main(int c,char**v){if(c<4)return 1;FILE*f=fopen(v[1],"rb");fread(M+LOAD,1,sizeof M-LOAD,f);fclose(f);f=fopen(v[2],"r");char t;while(nsym<6000&&fscanf(f,"%x %c %39s",&sym[nsym].a,&t,sym[nsym].n)==3)if(t!='a')nsym++;else if(!strncmp(sym[nsym].n,"G_",2)){var[nvar].a=sym[nsym].a;strcpy(var[nvar++].n,sym[nsym].n+2);}fclose(f);
   f=fopen(v[3],"rb");int from=c>4?atoi(v[4]):-1;static u8 ref[HIGH-LOW],page[16000];u32 chk=S("checked"),halt=S("halted"),res=S("results");gm=S("game_memory");u32 rq=0,rq2=0;for(int i=0;i<nvar;i++){if(!strcmp(var[i].n,"sound_request"))rq=var[i].a;if(!strcmp(var[i].n,"sound_request_hi"))rq2=var[i].a;}u32 num=S("number"),pg=S("page");
   u32 sw=S("sound_write"),st=S("sound_tick");int sounds=!!getenv("SOUNDS");for(int k=0;k<2;k++)pcm[k]=calloc(3000000,4);static double begin[30];
 csp_init();if(getenv("WAV"))for(int k=0;k<2;k++){char p[400];snprintf(p,400,"%s/%s.wav",getenv("WAV"),k?"model":"amiga");wav[k]=fopen(p,"wb");}else wav[0]=wav[1]=fopen("/dev/null","wb");for(int k=0;k<2;k++)fseek(wav[k],44,0);
   int pictures=rd(S("count"),2);long at=0,most=0;PC=LOAD;A[7]=0x7fffc;if(from==1)trace=c>5?2:1;
-  const char*tr=getenv("TITLE");if(tr)title(tr);else wr(S("skip_title"),1,2);
+  const char*tr=getenv("TITLE");if(tr)title(tr);else wr(S("skip_title"),1,2);if(getenv("JOURNEY"))journey(getenv("JOURNEY"));
   for(;;){interrupts();if(PC==sw)sound_write();
     if(sounds&&PC==st){int n=rd(num,2);if(n%13==0&&n<299){u32 q=1u<<n/13;wr(gm+rq,q&0xffff,2);wr(gm+rq2,q>>16,2);begin[n/13]=np[1]/48000.;begin[n/13+1]=0;}}
     if(PC==chk){int n=rd(num,2);if(trace)exit(0);long now=count-at;at=count;if(now>most)most=now;fread(ref,1,sizeof ref,f);fread(page,1,sizeof page,f);int bad=0;
