@@ -21,6 +21,7 @@ start:  move.l  %a1,%a4
         move.w  #9,28(%a1)              | TD_MOTOR off
         clr.l   36(%a1)
         jsr     -456(%a6)
-        jmp     LOAD_AT
+        lea     LOAD_AT,%a5
+        jsr     -30(%a6)                | Supervisor: the program sets its own interrupts
 fail:   move.w  #0x0f00,0xdff180        | a red screen: no memory, or a bad disk
         bra.s   fail

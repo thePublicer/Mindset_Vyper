@@ -33,6 +33,14 @@
         .equ    DMACON,0x096
         .equ    INTENA,0x09a
         .equ    INTREQ,0x09c
+        .equ    ADKCON,0x09e
+        .equ    AUD0,0x0a0              | address, length, period, volume; 16 bytes on, the next channel
+| sound: BLOCKS stretches of 32 samples a time
+        .equ    BLOCKS,5
+        .equ    PERIOD,435              | 8154 samples a second, as often as the Mindset's sound chip goes round its loop
+        .equ    MASKED,0x1000           | the noise with some bits only, 16 times 2048 bytes
+        .equ    LOOPS,0x10000           | eight loops of up to 4096 samples, below the program
+        .equ    HISS,4096               | (each_buffer counts on 4096)
 | the game's tables of boxes, from wall_left
         .equ    W_Z,G_wall_z-G_wall_left
         .equ    W_SKIP,0x318
@@ -61,7 +69,12 @@ _start: lea     0xdff000,%a6
         subq.l  #1,%d0
         bpl.s   1b
         move.l  #zero_divide,0x14
+        move.l  #each_field,0x6c
+        move.l  #each_buffer,0x70
         bsr     tables
+        bsr     sound_start
+        move.w  #0xc0a0,INTENA(%a6)     | vertical blank, first sound channel
+        move.w  #0x2000,%sr
         bsr     display
         move.b  #0xff,0xbfd400          | timer A of the second CIA runs free, timer B counts its turns
         move.b  #0xff,0xbfd500
@@ -189,6 +202,7 @@ checked:
 results:
         move.l  front,%a3
         addq.l  #2,%a3
+        bsr     quiet
         lea     line1,%a0
         bsr     print
         lea     line2,%a0
@@ -229,17 +243,17 @@ results:
 1:      bsr     vblank
         bsr     fire
         bne.s   1b
+        move.w  #0x8080,INTENA(%a6)
         move.w  #1,flying
         clr.w   fields
-        move.w  #0x0020,INTREQ(%a6)
+        move.l  #0x00400040,%d0
+        bsr     volume
         bra.s   go_on
 
 | The Mindset manages about ten pictures a second: wait until five fields of 1/50 s have passed.
 your_turn:
         bsr     swap
-1:      bsr     vblank
-        addq.w  #1,fields
-        cmp.w   #5,fields
+1:      cmp.w   #5,fields
         blt.s   1b
         clr.w   fields
         move.w  #2400,game_memory+G_fuel
@@ -272,10 +286,33 @@ read_stick:                             | bits 0-5 low when pressed: up down lef
         move.w  %d1,stick
         rts
 
-vblank: btst    #5,INTREQR+1(%a6)
-        beq.s   vblank
-        move.w  #0x0020,INTREQ(%a6)
+vblank: move.w  field_now,%d0
+1:      cmp.w   field_now,%d0
+        beq.s   1b
         rts
+| 50 times a second.  In flight the game's sound engine runs every fifth time, whatever the pictures do.
+each_field:
+        movem.l %d0-%d7/%a0-%a6,-(%sp)
+        lea     0xdff000,%a6
+        move.w  #0x0020,INTREQ(%a6)
+        addq.w  #1,field_now
+        addq.w  #1,fields
+        tst.w   flying
+        beq.s   1f
+        subq.w  #1,sound_wait
+        bgt.s   1f
+        move.w  #5,sound_wait
+        lea     game_memory,%a4
+        lea     0x7fff(%a4),%a5
+        addq.l  #1,%a5
+        moveq   #0,%d3
+        moveq   #0,%d4
+        moveq   #0,%d5
+        moveq   #0,%d6
+        move.w  #6,G_sound_divider(%a4)
+        jbsr    sound_tick
+1:      movem.l (%sp)+,%d0-%d7/%a0-%a6
+        rte
 fire:   btst    #6,0xbfe001             | mouse, then stick; Z set when pressed
         beq.s   1f
         btst    #7,0xbfe001
@@ -741,11 +778,13 @@ flip:   move.w  #99,G_frame_sync(%a4)
         clr.l   clip_x0
         move.l  #319*0x10000+VIEW-1,clip_x1
         clr.w   mode
-        move.w  #6,G_sound_divider(%a4)
+        tst.w   flying
+        bne.s   1f
+        move.w  #6,G_sound_divider(%a4) | in the test, once a picture
         movem.l %d0-%d6/%a1,-(%sp)
         jbsr    sound_tick
         movem.l (%sp)+,%d0-%d6/%a1
-        rts
+1:      rts
 
 | ==== the Mindset's graphics calls ====
 surface_of:                             | segment d0 to our page a0
@@ -1323,6 +1362,628 @@ room:   move.l  cache_next,%a4
 2:      move.l  %a0,cache_next
         rts
 
+| ==== the Mindset's sound chip, mode 2: see port/csp.h ====
+| The chip goes round one loop: a sample for each of three waves, then one of 32 slow jobs.  Here a buffer is BLOCKS times 32 samples;
+| the slow jobs are done at the start of each 32.  Both Amiga channels play the same buffer, for one sound left and right.
+sound_start:
+        lea     sine,%a1                | a whole wave from the quarter
+        lea     quarter,%a0
+        moveq   #64,%d1
+        moveq   #0,%d0
+1:      move.b  (%a0,%d0.w),%d2
+        move.b  %d2,(%a1,%d0.w)
+        move.w  #128,%d3
+        sub.w   %d0,%d3
+        move.b  %d2,(%a1,%d3.w)
+        not.b   %d2
+        lea     128(%a1),%a2
+        move.b  %d2,(%a2,%d0.w)
+        move.w  #256,%d3
+        sub.w   %d0,%d3
+        cmp.w   #256,%d3
+        beq.s   2f
+        move.b  %d2,(%a1,%d3.w)
+2:      addq.w  #1,%d0
+        dbra    %d1,1b
+        lea     waves,%a0               | the wave in 65 loudnesses
+        moveq   #0,%d0
+1:      move.w  %d0,%d1
+        mulu    #141,%d1
+        moveq   #0,%d2
+2:      moveq   #0,%d3
+        move.b  (%a1,%d2.w),%d3
+        sub.w   #128,%d3
+        muls    %d1,%d3
+        add.l   #0x2000,%d3
+        lsl.l   #2,%d3
+        swap    %d3
+        move.b  %d3,(%a0)+
+        addq.b  #1,%d2
+        bne.s   2b
+        addq.w  #1,%d0
+        cmp.w   #65,%d0
+        bne.s   1b
+        lea     share_22,%a0            | loudness of each volume: share of the loop, times 256
+        lea     shares,%a2
+        moveq   #3,%d3
+1:      move.w  (%a2)+,%d0
+        moveq   #0,%d1
+2:      move.w  %d1,%d2
+        mulu    %d0,%d2
+        lsr.l   #8,%d2
+        move.w  %d2,(%a0)+
+        addq.b  #1,%d1
+        bne.s   2b
+        dbra    %d3,1b
+        lea     hiss,%a0                | noise whose bits are not set equally often, as in the original
+        move.w  #HISS-1,%d1
+        move.l  #0x12345678,%d2
+1:      lea     often,%a2
+        moveq   #7,%d3
+2:      move.l  %d2,%d4                 | a shift register of 31 bits, eight steps a time
+        lsl.l   #3,%d4
+        eor.l   %d2,%d4
+        rol.l   #8,%d4
+        lsl.l   #8,%d2
+        move.b  %d4,%d2
+        lsr.b   #1,%d0
+        cmp.b   (%a2)+,%d4
+        bcc.s   3f
+        or.b    #0x80,%d0
+3:      dbra    %d3,2b
+        move.b  %d0,(%a0)+
+        dbra    %d1,1b
+        lea     hiss,%a0                | all the places added up: noise without any pitch left
+        lea     white,%a2
+        move.w  #HISS-1,%d1
+        moveq   #0,%d0
+1:      add.b   (%a0)+,%d0
+        move.b  %d0,(%a2)+
+        dbra    %d1,1b
+        move.w  #-1,hum_place
+        move.w  #-1,hum_plays
+        lea     chip,%a0
+        move.w  #0xffff,20(%a0)
+        move.w  #0x1234,random
+        move.w  #0x00ff,ADKCON(%a6)
+        move.l  #buffers,%d0
+        move.l  %d0,playing
+        move.l  %d0,AUD0(%a6)
+        move.l  %d0,AUD0+16(%a6)
+        move.l  #BLOCKS*16*0x10000+PERIOD,%d0
+        move.l  %d0,AUD0+4(%a6)
+        move.l  %d0,AUD0+20(%a6)
+        moveq   #64,%d0
+        move.w  %d0,AUD0+8(%a6)
+        move.w  %d0,AUD0+24(%a6)
+        move.w  #0x8203,DMACON(%a6)
+        rts
+quiet:  moveq   #0,%d0
+        move.w  %d0,AUD0+40(%a6)
+        move.w  %d0,AUD0+56(%a6)
+        move.w  #0x0080,INTENA(%a6)     | nothing more to fill
+volume: move.w  %d0,AUD0+8(%a6)
+        move.w  %d0,AUD0+24(%a6)
+        rts
+
+| The game sets registers: d3 has a bit for each group, a0 is where they are.
+sound_write:
+        movem.l %d0-%d4/%a1/%a2,-(%sp)
+        lea     chip,%a1
+        lea     groups,%a2
+        moveq   #0,%d4
+1:      moveq   #0,%d0
+        move.b  (%a2,%d4.w),%d0
+        moveq   #0,%d1
+        move.b  1(%a2,%d4.w),%d1
+        lsr.w   #1,%d3
+        bcc.s   3f
+2:      move.w  %d0,%d2                 | the bytes of each word are swapped in the game's memory
+        eor.w   #1,%d2
+        move.b  (%a0,%d2.w),(%a1,%d0.w)
+        addq.w  #1,%d0
+        cmp.w   %d1,%d0
+        bne.s   2b
+        cmp.w   #9,%d4
+        bcc.s   3f
+        cmp.w   #6,%d4
+        bcc.s   4f
+        cmp.w   #5,%d4
+        beq.s   3f
+        subq.w  #2,%d4
+        bcc.s   5f
+        addq.w  #2,%d4
+        bne.s   3f
+        move.b  (%a1),GO(%a1)
+        bra.s   3f
+5:      add.w   %d4,%d4                 | a pitch: low byte first
+        move.b  2(%a1,%d4.w),FREQ+1(%a1,%d4.w)
+        move.b  3(%a1,%d4.w),FREQ(%a1,%d4.w)
+        lsr.w   #1,%d4
+        addq.w  #2,%d4
+        bra.s   3f
+4:      move.b  4(%a1,%d4.w),VOLUME-6(%a1,%d4.w)
+3:      addq.w  #1,%d4
+        tst.w   %d3
+        bne.s   1b
+        movem.l (%sp)+,%d0-%d4/%a1/%a2
+        rts
+
+| A buffer has begun to play: fill the other one.
+each_buffer:
+        movem.l %d0-%d7/%a0-%a6,-(%sp)
+        lea     0xdff000,%a6
+        move.w  #0x0080,INTREQ(%a6)
+        move.l  #buffers,%d0
+        cmp.l   playing,%d0
+        bne.s   1f
+        add.l   #BLOCKS*32,%d0
+1:      move.l  %d0,playing
+        move.l  %d0,AUD0(%a6)
+        move.l  %d0,AUD0+16(%a6)
+        move.l  %d0,%a1
+        lea     chip,%a5
+        bsr     hum
+        move.w  random,%d0              | where to begin in the noise
+        mulu    #25173,%d0
+        add.w   #13849,%d0
+        move.w  %d0,random
+        lsr.w   #5,%d0
+        cmp.w   #HISS/2-BLOCKS*32,%d0
+        bls.s   1f
+        sub.w   #BLOCKS*32,%d0
+1:      lea     hiss,%a2
+        add.w   %d0,%a2                 | the same for both noisy voices
+        moveq   #BLOCKS-1,%d7
+block:  move.w  %d7,-(%sp)
+| the slow jobs
+        move.b  ENV(%a5),%d1
+        moveq   #0x15,%d0
+        and.b   GO(%a5),%d0             | begin a rise
+        beq.s   1f
+        clr.b   GO(%a5)
+        or.b    %d0,%d1
+        add.b   %d0,%d0
+        not.b   %d0
+        and.b   %d0,%d1
+1:      move.b  1(%a5),%d2
+        beq     no_mod
+        bpl.s   1f                      | sweeps
+        move.b  25(%a5),%d0
+        lsl.w   #8,%d0
+        move.b  24(%a5),%d0
+        add.w   %d0,FREQ+2(%a5)
+1:      btst    #6,%d2
+        beq.s   1f
+        move.b  23(%a5),%d0
+        lsl.w   #8,%d0
+        move.b  22(%a5),%d0
+        add.w   %d0,FREQ(%a5)
+1:      lea     sine,%a0                | wobbling pitch
+        moveq   #0,%d0
+        btst    #5,%d2
+        beq.s   1f
+        move.b  24(%a5),%d0
+        add.b   25(%a5),%d0
+        move.b  %d0,25(%a5)
+        move.b  (%a0,%d0.w),FREQ+3(%a5)
+1:      btst    #4,%d2
+        beq.s   1f
+        move.b  22(%a5),%d0
+        add.b   23(%a5),%d0
+        move.b  %d0,23(%a5)
+        move.b  (%a0,%d0.w),FREQ+1(%a5)
+1:      moveq   #7,%d0
+        and.b   %d2,%d0
+        beq.s   no_mod
+        .irp    k,2,1,0                 | wobbling loudness
+        btst    #\k,%d2
+        beq.s   1f
+        moveq   #0,%d0
+        move.b  14+2*\k(%a5),%d0
+        add.b   15+2*\k(%a5),%d0
+        move.b  %d0,15+2*\k(%a5)
+        move.b  (%a0,%d0.w),%d0
+        lsr.b   #1,%d0
+        move.b  %d0,VOLUME+\k(%a5)
+1:
+        .endr
+no_mod: tst.b   %d1
+        beq     env_done
+        .irp    k,2,1,0                 | rise and fall
+        btst    #2*\k,%d1
+        beq.s   1f
+        move.b  14+2*\k(%a5),%d0
+        add.b   %d0,VOLUME+\k(%a5)
+        bcc.s   3f
+        sub.b   %d0,VOLUME+\k(%a5)
+        eor.b   #3<<(2*\k),%d1
+        bra.s   3f
+1:      btst    #2*\k+1,%d1
+        beq.s   3f
+        move.b  VOLUME+\k(%a5),%d0
+        sub.b   15+2*\k(%a5),%d0
+        bcs.s   2f
+        subq.b  #1,%d0
+        bcs.s   2f
+        move.b  %d0,VOLUME+\k(%a5)
+        bra.s   3f
+2:      bclr    #2*\k+1,%d1
+3:
+        .endr
+env_done:
+        move.b  %d1,ENV(%a5)
+| 32 samples.  A voice's loudness is its share of the loop, and a little of the voice before it.
+| A voice without a volume of its own still has that little in the original; it is left out here, for it costs as much time as a loud one.
+        moveq   #0,%d6                  | nothing in the buffer yet
+        .macro  voice k,before,share,play
+        .if     \k-2
+        cmp.w   #\k,hum_voice           | played by the other two channels
+        beq.s   1f
+        .endif
+        moveq   #0,%d0
+        move.b  VOLUME+\k(%a5),%d0
+        beq.s   1f
+        moveq   #0,%d1
+        move.b  VOLUME+\before(%a5),%d1
+        add.w   %d0,%d0
+        add.w   %d1,%d1
+        lea     \share,%a3
+        move.w  (%a3,%d0.w),%d0
+        lea     share_3,%a3
+        add.w   (%a3,%d1.w),%d0
+        and.w   #0xff00,%d0
+        beq.s   1f
+        lea     waves,%a3
+        add.w   %d0,%a3
+        lea     \k(%a5),%a4
+        bsr     \play
+1:
+        .endm
+        voice   0,2,share_22,noisy_voice
+        voice   1,0,share_16,noisy_voice
+        voice   2,1,share_51,clean_voice
+        lea     32(%a2),%a2
+        tst.w   %d6
+        bne.s   1f
+        .rept   8
+        clr.l   (%a1)+
+        .endr
+        bra.s   2f
+1:      lea     32(%a1),%a1
+2:      move.w  (%sp)+,%d7
+        dbra    %d7,block
+        moveq   #0,%d0                  | how loud the hum is to be when this buffer begins to play
+        move.w  hum_voice,%d1
+        bmi.s   2f
+        bne.s   1f
+        move.b  VOLUME(%a5),%d0
+        mulu    #22*336,%d0
+        bra.s   2f
+1:      move.b  VOLUME+1(%a5),%d0
+        mulu    #16*336,%d0
+2:      add.l   #0x8000,%d0
+        swap    %d0
+        move.w  %d0,hum_volume
+        tst.w   hum_plays
+        bmi.s   1f
+        move.w  #0x820c,DMACON(%a6)
+1:
+        movem.l (%sp)+,%d0-%d7/%a0-%a6
+        rte
+
+| The engine's hum is a noisy tone that stays the same for seconds, and so are parts of other sounds.  Such a voice is made once, as a
+| loop of about half a second, 128 samples at each buffer, and from then on the other two channels play it by themselves.
+hum:    move.w  hum_volume,%d0
+        move.w  %d0,AUD0+40(%a6)
+        move.w  %d0,AUD0+56(%a6)
+        move.w  #-1,hum_voice
+        moveq   #0,%d6
+1:      moveq   #0x50,%d0               | sweep or wobble of this voice
+        lsl.b   %d6,%d0
+        and.b   1(%a5),%d0
+        bne     2f
+        move.w  %d6,%d1
+        add.w   %d1,%d1
+        move.w  FREQ(%a5,%d1.w),%d0
+        swap    %d0
+        move.b  8(%a5,%d6.w),%d0        | noise
+        beq     2f
+        cmp.b   #0xff,%d0
+        beq     2f
+        lsl.w   #8,%d0
+        move.b  20(%a5,%d6.w),%d0
+        tst.b   VOLUME(%a5,%d6.w)
+        beq     2f
+        lea     hum_keys,%a0
+        moveq   #0,%d2
+3:      cmp.l   (%a0)+,%d0
+        beq     ready
+        addq.w  #1,%d2
+        cmp.w   #8,%d2
+        bne     3b
+        tst.w   hum_place
+        bpl     2f                      | one is being made
+        cmp.l   hum_next,%d0
+        beq     5f
+        move.l  %d0,hum_next
+        clr.w   hum_seen
+5:      addq.w  #1,hum_seen
+        cmp.w   #8,hum_seen
+        bcs     2f
+        move.l  %d0,hum_key
+        clr.w   hum_place
+        clr.w   PLACE(%a5)
+        move.w  hum_slot,%d1            | in place of the oldest
+        addq.w  #1,%d1
+        and.w   #7,%d1
+        move.w  %d1,hum_slot
+        cmp.w   hum_plays,%d1
+        bne     3f
+        move.w  #-1,hum_plays
+        move.w  #0x000c,DMACON(%a6)
+3:      lsl.w   #2,%d1
+        lea     hum_keys,%a0
+        clr.l   (%a0,%d1.w)
+        bra     4f
+2:      addq.w  #1,%d6
+        cmp.w   #2,%d6
+        bne     1b
+4:      move.w  hum_place,%d6
+        bmi     9f
+        move.w  hum_slot,%d0            | the next 128 samples
+        bsr     loop_at
+        add.w   %d6,%a0
+        lea     hiss,%a2
+        add.w   %d6,%a2
+        lea     sine,%a3
+        move.l  hum_key,%d1
+        move.b  %d1,%d7                 | the bits of the place that count
+        move.w  %d1,%d2
+        lsr.w   #8,%d2                  | the bits that are noise
+        swap    %d1
+        move.b  %d1,%d5
+        lsr.w   #8,%d1
+        moveq   #0,%d3
+        move.b  PLACE(%a5),%d3
+        move.b  PLACE+1(%a5),%d4
+        moveq   #0,%d0
+        move.w  hum_place,%a4
+        move.w  #127,%d6
+6:      add.b   %d5,%d4
+        move.b  (%a2)+,%d0
+        and.b   %d2,%d0
+        eor.b   %d1,%d0
+        addx.b  %d0,%d3
+        move.b  %d3,%d0
+        and.b   %d7,%d0
+        move.b  (%a3,%d0.w),%d0
+        sub.b   #128,%d0
+        asr.b   #1,%d0
+        move.b  %d0,(%a0)+
+        cmp.w   #HISS-256,%a4
+        blt     7f
+        move.b  %d3,%d0                 | in the last part, stop where the wave is back at its beginning
+        addq.b  #3,%d0
+        cmp.b   #6,%d0
+        bhi     7f
+        btst    #0,%d6
+        beq     8f                      | an even number of samples
+7:      dbra    %d6,6b
+        add.w   #128,hum_place
+        cmp.w   #HISS,hum_place
+        beq     8f
+        move.b  %d3,PLACE(%a5)
+        move.b  %d4,PLACE+1(%a5)
+9:      rts
+8:      move.w  hum_slot,%d1
+        move.l  %a0,%d2
+        and.w   #0x0fff,%d2             | its length; 0 is all of it
+        bne     1f
+        move.w  #HISS,%d2
+1:      lsr.w   #1,%d2
+        lsl.w   #2,%d1
+        lea     hum_words,%a0
+        move.w  %d2,(%a0,%d1.w)
+        lea     hum_keys,%a0
+        move.l  hum_key,(%a0,%d1.w)
+        move.w  #-1,hum_place
+        rts
+loop_at:
+        ext.l   %d0
+        lsl.l   #8,%d0
+        lsl.l   #4,%d0
+        add.l   #LOOPS,%d0
+        move.l  %d0,%a0
+        rts
+| Voice d6 has loop d2.  A channel can only change to another loop by stopping: it is started again when this buffer has been filled.
+ready:  move.w  %d6,hum_voice
+        cmp.w   hum_plays,%d2
+        beq     4b
+        move.w  %d2,hum_plays
+        move.w  #0x000c,DMACON(%a6)
+        move.w  %d2,%d0
+        bsr     loop_at
+        move.l  %d0,AUD0+32(%a6)
+        move.l  %d0,AUD0+48(%a6)
+        lsl.w   #2,%d2
+        lea     hum_words,%a0
+        move.w  (%a0,%d2.w),%d0
+        move.w  %d0,AUD0+36(%a6)
+        move.w  %d0,AUD0+52(%a6)
+        move.w  #PERIOD,%d0
+        move.w  %d0,AUD0+38(%a6)
+        move.w  %d0,AUD0+54(%a6)
+        bra     4b
+
+| Voice a4 - a5 at a1, in the wave at a3.  d6: something is there already.
+| d1 step, d5 its fraction; d3 place in the wave, d4 fraction
+        .macro  sample noise,mask,more
+        .if     \noise-2
+        add.b   %d5,%d4
+        .endif
+        .if     \noise-2
+        .if     \noise
+        move.b  (%a2)+,%d0
+        eor.b   %d1,%d0
+        addx.b  %d0,%d3
+        .else
+        addx.b  %d1,%d3
+        .endif
+        .else
+        move.b  (%a2)+,%d3
+        .endif
+        .if     \mask
+        move.w  %d3,%d6
+        and.w   %d7,%d6
+        .if     \more
+        move.b  (%a3,%d6.w),%d0
+        add.b   %d0,(%a0)+
+        .else
+        move.b  (%a3,%d6.w),(%a0)+
+        .endif
+        .else
+        .if     \more
+        move.b  (%a3,%d3.w),%d0
+        add.b   %d0,(%a0)+
+        .else
+        move.b  (%a3,%d3.w),(%a0)+
+        .endif
+        .endif
+        .endm
+        .macro  samples noise,mask,more
+        .rept   32
+        sample  \noise,\mask,\more
+        .endr
+        bra     voice_done
+        .endm
+
+noisy_voice:
+        move.w  %a4,%d0                 | 0 or 1
+        sub.w   %a5,%d0
+        moveq   #0,%d7
+        move.b  20(%a4),%d7             | the bits of the place that count
+        move.b  8(%a4),%d2              | the bits of the step that are noise
+        bsr     voice_ready
+        move.l  %a2,-(%sp)
+        cmp.b   #0xff,%d7
+        bne     2f
+        tst.b   %d2
+        beq     clean
+        cmp.b   #0xff,%d2
+        beq     pure_noise
+        bsr     masked
+        tst.w   %d6
+        bne     1f
+        samples 1,0,0
+1:      samples 1,0,1
+2:      bsr     masked
+        tst.w   %d6
+        bne     1f
+        samples 1,1,0
+1:      samples 1,1,1
+| a2 goes to the same place of the noise with only the bits d2, which is made the first time.
+masked: move.l  %d1,-(%sp)
+        and.w   #0xff,%d2
+        lea     mask_slot,%a4
+        moveq   #0,%d1
+        move.b  (%a4,%d2.w),%d1
+        bne.s   2f
+        move.w  mask_last,%d1           | in place of the oldest
+        and.w   #15,%d1
+        addq.w  #1,%d1
+        move.w  %d1,mask_last
+        lea     slot_mask,%a4
+        moveq   #0,%d0
+        move.b  (%a4,%d1.w),%d0
+        move.b  %d2,(%a4,%d1.w)
+        lea     mask_slot,%a4
+        clr.b   (%a4,%d0.w)
+        move.b  %d1,(%a4,%d2.w)
+        movem.l %d1-%d3/%a0,-(%sp)
+        move.b  %d2,%d0
+        lsl.w   #8,%d2
+        move.b  %d0,%d2
+        move.w  %d2,%d0
+        swap    %d2
+        move.w  %d0,%d2
+        bsr.s   3f
+        lea     hiss,%a0
+        move.w  #HISS/8-1,%d3
+1:      move.l  (%a0)+,%d0
+        and.l   %d2,%d0
+        move.l  %d0,(%a4)+
+        dbra    %d3,1b
+        movem.l (%sp)+,%d1-%d3/%a0
+2:      bsr.s   3f
+        sub.l   #hiss,%a2
+        add.l   %a4,%a2
+        move.l  (%sp)+,%d1
+        lea     (%a5),%a4               | a4 again as voice_ready left it
+        move.w  voice_at,%d0
+        add.w   %d0,%a4
+        moveq   #0,%d0
+        rts
+3:      subq.w  #1,%d1
+        ext.l   %d1
+        lsl.l   #8,%d1
+        lsl.l   #3,%d1
+        add.l   #MASKED,%d1
+        move.l  %d1,%a4
+        rts
+pure_noise:
+        lea     HISS(%a2),%a2
+        cmp.l   %a5,%a4
+        beq.s   1f
+        lea     HISS/2(%a2),%a2         | other noise for the second voice
+1:      tst.w   %d6
+        bne     1f
+        samples 2,0,0
+1:      samples 2,0,1
+clean_voice:
+        moveq   #2,%d0
+        bsr     voice_ready
+        move.l  %a2,-(%sp)
+clean:  tst.w   %d6
+        bne     1f
+        samples 0,0,0
+1:      samples 0,0,1
+voice_ready:
+        add.w   %d0,%d0
+        move.w  %d0,voice_at
+        lea     (%a5,%d0.w),%a4
+        moveq   #0,%d1
+        move.b  FREQ(%a4),%d1
+        move.b  FREQ+1(%a4),%d5
+        moveq   #0,%d3
+        move.b  PHASE(%a4),%d3
+        move.b  PHASE+1(%a4),%d4
+        move.l  %a1,%a0
+        rts
+voice_done:
+        move.b  %d3,PHASE(%a4)
+        move.b  %d4,PHASE+1(%a4)
+        move.l  (%sp)+,%a2
+        moveq   #1,%d6
+        rts
+| in `chip`: the 26 registers, then
+        .equ    FREQ,26
+        .equ    PHASE,32
+        .equ    VOLUME,38
+        .equ    ENV,41
+        .equ    GO,42
+        .equ    PLACE,44                | of the hum being made
+shares: .word   22*305,16*305,51*305,3*305
+groups: .byte   0,1,2,4,6,8,10,11,12,13,14,16,18,20,22,24,26
+often:  .byte   79,67,110,69,121,111,134,114
+quarter:
+        .byte   128,131,134,137,140,143,146,149,152,155,158,161,164,167,170,173
+        .byte   176,179,182,185,188,190,193,196,198,201,203,206,208,211,213,215
+        .byte   218,220,222,224,226,228,230,232,233,235,237,238,240,241,243,244
+        .byte   245,246,247,248,249,250,251,252,252,253,254,254,254,255,255,255
+        .byte   255
+        .even
+
 | ==== setting up ====
 tables: lea     z160,%a0
         moveq   #0,%d0
@@ -1423,6 +2084,7 @@ display:
 | the game went somewhere the translation does not cover: d0 says where
 stopped:
         move.w  %d0,-(%sp)
+        bsr     quiet
         blitwait
         move.l  front,%a3
         addq.l  #2,%a3
@@ -1569,6 +2231,30 @@ late:   .space  2
 fields: .space  2
 flying: .space  2
 cache_turns: .space 2
+field_now: .space 2
+sound_wait: .space 2
+random: .space  2
+playing: .space 4
+chip:   .space  46
+hum_key: .space 4                       | pitch, noise, bits of the place
+hum_next: .space 4
+hum_seen: .space 2
+hum_slot: .space 2                      | the loop made last
+hum_plays: .space 2
+hum_keys: .space 32
+hum_words: .space 32                    | length of each, in the first word of four bytes
+hum_place: .space 2                     | how much is made; -1 all
+hum_voice: .space 2
+hum_volume: .space 2
+sine:   .space  256
+share_22: .space 512
+share_16: .space 512
+share_51: .space 512
+share_3: .space 512
+mask_slot: .space 256                   | of each set of bits, 1 to 16
+slot_mask: .space 18
+mask_last: .space 2
+voice_at: .space 2
 stray_low: .space 2
 stray_high: .space 2
 early:  .space  2
@@ -1578,6 +2264,11 @@ picture_bytes: .space 2
 first_mask: .space 2
 last_mask: .space 2
 odd_dots: .space 2
+        .balign 4
+buffers: .space BLOCKS*64
+waves:  .space  65*256
+hiss:   .space  HISS
+white:  .space  HISS
         .balign 4
 scratch: .space 12000
 cache:  .space  CACHE

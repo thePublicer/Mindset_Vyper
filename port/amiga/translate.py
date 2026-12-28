@@ -163,6 +163,7 @@ class Translator:
                 u.update(GFX_USES[ah].split())
             elif v == 0xEE:
                 if ah == 0x1F: d.update(("ax", "bx", "cx", "dx", "si"))
+                if ah == 0x25: u.update(("bx", "si"))
             elif v == 0x16: d.update(("ax", "X", "C", "O"))
             elif v != 0x10: fail(i, "interrupt")
         elif op in ("jmp", "cli", "sti", "nop"): pass
@@ -498,6 +499,7 @@ class Translator:
                 e("jbsr    gfx_%02x" % ah); s.ptr = []
             elif v == 0xEE:
                 if ah == 0x1F: e("move.w  stick,%d0"); [e("moveq   #0,%s" % dd(r)) for r in ("cx", "dx", "bx", "si")]
+                elif ah == 0x25: e("lea     0(%%%s,%%d4.l),%%a0" % ("a4" if c.get("es") == DSEG else "a1")); e("jbsr    sound_write"); s.ptr = []
             elif v == 0x16: e("moveq   #0,%d0")
             return k + 1
         fail(i, "not done")
