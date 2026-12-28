@@ -102,9 +102,9 @@ static void gfx(void){
   case 0x1E:gcp(400,dstw*dsth);for(int i=0;i<dstw*dsth;i+=2){M[dst+i]=b;M[dst+i+1]=b>>8;}break;
   default:unk[0xEF00|ah]++;}
 }
-/* Set so that the title music's delay loop gives the 0.15 s beat measured on real hardware. */
+/* Set so that the title music's delay loop gives the 0.154 s beat of two recordings of a real Mindset. */
 #ifndef INT16_CLOCKS
-#define INT16_CLOCKS 141
+#define INT16_CLOCKS 148
 #endif
 static void trap(int v){clk+=47;int ah=R[AX]>>8,al=R[AX]&255;
   switch(v){

@@ -83,56 +83,73 @@ def lowpass(x):
         x = o
     return x
 class CSP:
-    """Register-level model of sound modes 1 (4 voices) and 2 (3 voices + noise + sine masks)"""
-    BYTES = [(0,),(1,),(2,3),(4,5),(6,7),(8,9),(10,),(11,),(12,),(13,),(14,15),(16,17),(18,19),(20,),(21,22,23),(24,25)]
+    """Sound modes 1 (4 voices) and 2 (3 voices + noise + sine masks); the same model as port/csp.h, which explains it"""
+    GROUP = [0,1,2,4,6,8,10,11,12,13,14,16,18,20,22,24,26]
+    WAVE = [int(128 + 127.4 * x) for x in SINE]
+    ORDER = {1: ((0,15),(2,14),(3,15),(1,15)), 2: ((0,22),(1,16),(2,41))}    # voice, cycles it is held; the last one also through the slow job
+    OFTEN = (79,67,110,69,121,111,134,114)
     def __init__(s, mode):
-        s.mode = mode; s.r = [0]*26; s.n = 4 if mode == 1 else 3; s.f = [0]*4; s.v = [0]*4; s.ph = [0.0]*4
-        s.up = [True]*4; s.env = [False]*4; s.lfo = [0.0]*8; s.t = 0.0; s.nt = 0.0; s.rnd = 0x1234; s.nz = 0
-        # the documented mode 1 divisor is 6.5536; recordings cited in Mindset_Rust/docs/ACCURACY.md give 243.1 Hz for count 1620
-        s.div = 1620 / 243.1 if mode == 1 else 8.0282
+        s.mode = mode; s.r = [0]*26; s.r[20] = s.r[21] = 255; s.f = [0]*4; s.v = [0]*4; s.ph = [0]*4
+        s.env = s.go = s.hiss = s.job = s.vol = 0; s.rnd = 0x12345678; s.left = 800000 / RATE; s.acc = 0.0; s.due = 0.0
     def write(s, mask, regs):
         for b in range(16):
             if mask >> b & 1:
-                for i in s.BYTES[b]: s.r[i] = regs[i]
-                if 2 <= b <= 5 and b - 2 < s.n: s.f[b-2] = regs[2*b-2] | regs[2*b-1] << 8
+                s.r[s.GROUP[b]:s.GROUP[b+1]] = regs[s.GROUP[b]:s.GROUP[b+1]]
+                if b == 0: s.go = regs[0]
+                if 2 <= b <= 5 and (b < 5 or s.mode == 1): s.f[b-2] = regs[2*b-2] | regs[2*b-1] << 8
                 if 6 <= b <= 9: s.v[b-6] = regs[b+4]
-                if b == 0:
-                    for k in range(4):
-                        if regs[0] >> (2*k) & 1: s.env[k] = True; s.up[k] = True
-                        else: s.env[k] = False
-    def run(s, secs, o):
+    def slow(s, j):
+        """one of the 32 slow jobs; returns its length in cycles"""
         r = s.r
-        for _ in range(int(secs * RATE)):
-            s.t += 1 / RATE
-            if s.t >= .0032:
-                s.t -= .0032
-                for k in range(s.n):
-                    if s.env[k]:
-                        a, d = r[14+2*k], r[15+2*k]
-                        if s.up[k]:
-                            if s.v[k] + a > 255: s.up[k] = False
-                            else: s.v[k] += a
-                        elif s.v[k] - d < 0 or not d: s.env[k] = False
-                        else: s.v[k] -= d
-                    if k < 2 and r[1] >> (6+k) & 1: s.f[k] = (s.f[k] + (r[22+2*k] | r[23+2*k] << 8)) & 0xFFFF
-            s.nt += 1 / RATE
-            if s.nt >= 1e-4: s.nt -= 1e-4; s.rnd = (s.rnd >> 1) ^ (-(s.rnd & 1) & 0xB400); s.nz = s.rnd & 255
-            mix = 0.0
-            for k in range(s.n):
-                f = s.f[k]; v = s.v[k]
-                if k < 2 and r[1] >> (4+k) & 1:
-                    s.lfo[k] += r[22+2*k] / .8192 / RATE; f = f & 0xFF00 | int(127.5 + 127.5 * SINE[int(s.lfo[k]*256) & 255])
-                if r[1] >> k & 1:
-                    s.lfo[4+k] += r[14+2*k] / .8192 / RATE; v = 63.5 + 63.5 * SINE[int(s.lfo[4+k]*256) & 255]
-                m = 255
-                if s.mode == 2 and k < 2: f ^= (s.nz & r[8+k]) << 8; m = r[20+k]
-                if f > 0x7FFF: f = 0xFFFF - f
-                if not f: continue
-                s.ph[k] = (s.ph[k] + f / s.div / RATE) % 1.0
-                mix += SINE[int(s.ph[k]*256) & m] * v / 255
-            o.append(mix / s.n)
+        if j == 0 or j > 20: return 7 if j == 21 else 6
+        if j < 9:
+            k = j - 1 >> 1; on = s.env >> 2*k
+            if j & 1:
+                if not on & 1: return 6
+                v = s.v[k] + r[14+2*k]
+                if v > 255: s.env ^= 3 << 2*k; return 18
+                s.v[k] = v; return 13
+            if not on & 2: return 6
+            v = s.v[k] - r[15+2*k] - 1
+            if v < 0: s.env &= ~(2 << 2*k); return 19
+            s.v[k] = v; return 14
+        if j < 13:
+            k = j - 9
+            if not r[1] >> k & 1: return 6
+            r[15+2*k] = r[15+2*k] + r[14+2*k] & 255; s.v[k] = s.WAVE[r[15+2*k]] >> 1; return 16
+        if j < 15:
+            k = j - 13
+            if not r[1] >> 4+k & 1: return 6
+            r[23+2*k] = r[23+2*k] + r[22+2*k] & 255; s.f[k] = s.f[k] & 0xFF00 | s.WAVE[r[23+2*k]]; return 15
+        if j < 17:
+            k = j - 15
+            if not r[1] >> 6+k & 1: return 6
+            s.f[k] = s.f[k] + (r[22+2*k] | r[23+2*k] << 8) & 0xFFFF; return 17
+        k = j - 17
+        if not s.go >> 2*k & 1: return 6
+        s.go &= ~(1 << 2*k); s.env = (s.env | 1 << 2*k) & ~(2 << 2*k); return 17
+    def hold(s, x, n, o):
+        while n >= s.left: s.acc += x * s.left; o.append(s.acc * RATE / 800000 / 32768); n -= s.left; s.acc = 0.0; s.left = 800000 / RATE
+        s.acc += x * n; s.left -= n
+    def run(s, secs, o):
+        s.due += secs * RATE; end = len(o) + int(s.due); s.due -= int(s.due)
+        while len(o) < end:
+            s.job = s.job - 1 & 31
+            for k in range(4 if s.mode == 1 else 3):
+                f = s.f[k]
+                if s.mode == 2 and k < 2: f ^= (s.hiss & s.r[8+k]) << 8
+                s.ph[k] = s.ph[k] + f & 0xFFFF
+            order = s.ORDER[s.mode]
+            for k, n in order:
+                w = s.WAVE[s.ph[k] >> 8 & (s.r[20+k] if s.mode == 2 and k < 2 else 255)] - 128
+                s.hold(w * s.vol, 3, o); s.vol = s.v[k]
+                s.hold(w * s.vol, n + (s.slow(s.job) + 4 if k == order[-1][0] else 0), o)
+            if s.mode == 2:
+                s.hiss = 0
+                for i in range(8):
+                    s.rnd = s.rnd * 1664525 + 1013904223 & 0xFFFFFFFF; s.hiss |= (s.rnd >> 24 < s.OFTEN[i]) << i
 def save(name, x):
-    x = lowpass(x); pk = max(max(map(abs, x)), 1e-9); g = 29000 / pk
+    m = sum(x) / len(x); x = lowpass([v - m for v in x]); pk = max(max(map(abs, x)), 1e-9); g = 29000 / pk
     with wave.open(out("audio", name + ".wav"), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
         w.writeframes(b"".join(struct.pack("<h", max(-32767, min(32767, int(v * g)))) for v in x))
@@ -141,14 +158,14 @@ NAMES = "new_sector scanner_unfold fuel_out target_destroyed explosion weapon_hi
         "enemy_hum engine opening_emblem".split()
 NOTE = lambda hz: "-" if hz < 20 else (lambda n: "C C# D D# E F F# G G# A A# B".split()[n % 12] + str(n // 12 - 1))(round(69 + 12 * math.log2(hz / 440)))
 def sound():
-    # theme: 12 patterns x 3 voices x 8 {frequency count, ticks}; a tick is 0.15 s (timed delay loop)
-    TICK = .15; ev = {}; lines = ["tick = about 0.15 s; note names from count/6.664 Hz; number = length in ticks", ""]
+    # theme: 12 patterns x 3 voices x 8 {frequency count, ticks}; a tick is 0.154 s (timed delay loop)
+    TICK = .1542; ev = {}; lines = ["tick = about 0.154 s; note names from count/6.672 Hz; number = length in ticks", ""]
     for p in range(12):
         lines.append("pattern %d" % (p + 1))
         for v in range(3):
             n = w16(T, 0x14C + 96*p + 32*v, 16); t = 0; l = []
             while t < 8:
-                f, d = n[2*t], max(n[2*t+1], 1); ev.setdefault(p*8 + t, []).append((v, f)); l.append("%s:%d" % (NOTE(f/6.664), d)); t += d
+                f, d = n[2*t], max(n[2*t+1], 1); ev.setdefault(p*8 + t, []).append((v, f)); l.append("%s:%d" % (NOTE(f/6.672), d)); t += d
             lines.append("  voice %d  %s" % (v + 1, " ".join(l)))
     open(out("audio", "theme_score.txt"), "w").write("\n".join(lines) + "\n")
     c = CSP(1); o = []; regs = list(T[0x118:0x132]); c.write(0xFFFF, regs)

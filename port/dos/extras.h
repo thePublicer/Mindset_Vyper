@@ -33,15 +33,17 @@ static void stick_poll(void){if(!stick_on||ticks&1)return;u16 x,y;u8 b;u16 most=
 
 /* ---- cheats ---- */
 enum{CHEAT_FUEL=1,CHEAT_SHIELD=2,CHEAT_TARGETS=4};
-static u8 cheats,want_gate,skip_tunnel,meddled,hooked; static int want_sector=-1;
+static u8 cheats,want_gate,skip_tunnel,meddled,jumped,hooked; static int want_sector=-1;
 #define HOOK_INT 0xF1
-enum{H_MAIN,H_REWIND,H_TUNNEL,H_TUNNEL_LOOP,H_SHOT,H_WALL,H_SCRAPE,H_MISSILE,HOOKS};
+enum{H_MAIN,H_REWIND,H_TUNNEL,H_TUNNEL_LOOP,H_SHOT,H_WALL,H_SCRAPE,H_MISSILE,H_NEXT,HOOKS};
 /* where, the length of the instruction there, and its first two bytes */
-static const struct{u16 at;u8 len,b0,b1;}HOOK[HOOKS]={{0x000A,5,0x83,0x3E},{0x8C1F,4,0x8D,0x1E},{0x7503,5,0x83,0x3E},{0x7528,5,0x83,0x3E},{0x47C4,3,0x83,0xFA},{0x066F,5,0x83,0x3E},{0x781C,5,0x83,0x3E},{0x0CEC,2,0x8B,0x07}};
+static const struct{u16 at;u8 len,b0,b1;}HOOK[HOOKS]={{0x000A,5,0x83,0x3E},{0x8C1F,4,0x8D,0x1E},{0x7503,5,0x83,0x3E},{0x7528,5,0x83,0x3E},{0x47C4,3,0x83,0xFA},{0x066F,5,0x83,0x3E},{0x781C,5,0x83,0x3E},{0x0CEC,2,0x8B,0x07},{0x8C74,4,0x8D,0x1E}};
 static void hook(void){if(hooked)return;hooked=1;set_fs(game);for(int i=0;i<HOOKS;i++)*(FS u16*)(u32)HOOK[i].at=0xCD|HOOK_INT<<8;}
 static int hooks_fit(void){set_fs(game);for(int i=0;i<HOOKS;i++)if(*(FS u16*)(u32)HOOK[i].at!=(HOOK[i].b0|HOOK[i].b1<<8))return 0;return 1;}
 /* A shot still in the air after a jump would make the game look for ever for a wall ahead of it: remove the shots. */
 static void clear_shots(void){for(int i=0;i<8;i++)DW(0xD89A+2*i)=0;}
+/* A jump leaves out the flight through the gate, which is what brings you 176 into the next city. */
+static void move_on(void){for(int i=0;i<198;i++){int z=(s16)DW(0x1B50+2*i)-176;DW(0x1B50+2*i)=z<=1?z+1000:z;}}
 static u16 compare(u16 a,u16 b){u16 f;ASM("cmpw %w2,%w1; pushfw; popw %w0":"=r"(f):"r"(a),"r"(b):"cc");return f;}
 extern u16 save_ds;extern struct{u32 sp;u16 ss;}save_esp;
 static u16 hook_hits[HOOKS]; /* for tests: how often each place was reached */
@@ -56,8 +58,9 @@ void on_hook(void){set_fs(save_esp.ss);u16 sp=save_esp.sp,ip=*(FS u16*)(u32)sp-2
         else{DW(0x556A)=s-1;DW(0x5504)=0;DW(0x5556)=0;skip_tunnel=1;clear_shots();to=0x2608;}}}
     set_fs(save_ds);flags=compare(DW(0x54C0),1);break;
   case H_REWIND:if(meddled){meddled=0;clear_shots();}regs.bx=0x1B50;break;
-  case H_TUNNEL:if(skip_tunnel){skip_tunnel=0;clear_shots();to=0x8C1F;}set_fs(save_ds);flags=compare(DW(0x54D0),5);break;
-  case H_TUNNEL_LOOP:if(want_sector>0&&!state){DW(0x556A)=want_sector-1;want_sector=-1;clear_shots();to=0x8C1F;}set_fs(save_ds);flags=compare(DW(0xE32E),0x27);break;
+  case H_TUNNEL:if(skip_tunnel){skip_tunnel=0;jumped=1;clear_shots();to=0x8C1F;}set_fs(save_ds);flags=compare(DW(0x54D0),5);break;
+  case H_TUNNEL_LOOP:if(want_sector>0&&!state){DW(0x556A)=want_sector-1;want_sector=-1;jumped=1;clear_shots();to=0x8C1F;}set_fs(save_ds);flags=compare(DW(0xE32E),0x27);break;
+  case H_NEXT:if(jumped){jumped=0;move_on();}regs.bx=0x19C4;break;
   case H_SHOT:if(cheats&CHEAT_SHIELD)to=0x4829;flags=compare(regs.dx,0);break;
   case H_WALL:if(cheats&CHEAT_SHIELD)to=0x0660;set_fs(save_ds);flags=compare(DW(0x5556),1);break;
   case H_SCRAPE:if(cheats&CHEAT_SHIELD)to=0x7834;set_fs(save_ds);flags=compare(DW(0xE36E),1);break;

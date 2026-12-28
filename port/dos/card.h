@@ -45,11 +45,11 @@ static int fm_start(void){fm(4,0x60);fm(4,0x80);u8 a=inb(0x388)&0xE0;fm(2,255);f
   for(int k=0;k<3;k++){fm(0x20+k,0x21);fm(0x23+k,0x21);fm(0x40+k,63);fm(0x60+k,0xF0);fm(0x63+k,0xF0);fm(0x80+k,0x0F);fm(0x83+k,0x0F);fm(0xE0+k,0);fm(0xE3+k,0);}return 1;}
 /* 0.75 dB steps below full loudness */
 static int fm_level(int v){if(v<=0)return 63;int down=0;while(v<128){v<<=1;down+=8;}down+=(255-v)*8/128;return down>63?63:down;}
-static void fm_tick(void){static int frac;snd_take();for(frac+=21333;frac>0;frac-=4096)snd_step(); /* 5.208 steps a tick */
-  for(int k=0;k<3;k++){int hiss=C.mode==2&&k<2&&C.r[8+k];u32 f=snd_pitch(k,SND_RATE/60);int v=snd_loud(k,SND_RATE/60);
+static void fm_tick(void){static int left;snd_take();for(left+=13333;left>0;)left-=snd_step(); /* cycles in a 60th of a second */
+  for(int k=0;k<3;k++){int hiss=C.mode==2&&k<2&&C.r[8+k];u32 f=C.f[k];int v=snd_loud(k)*3;if(v>255)v=255;
     if(hiss)f=(f&~(C.r[8+k]<<8))+(C.r[8+k]<<7); /* the original flips these bits at random, far faster than the pitch: mostly the average is heard */
     if(f>0x7FFF)f=0xFFFF-f;
-    u32 g=f*(C.mode==1?12964:10761)>>12;int b=0;while(g>1023){g>>=1;b++;}
+    u32 g=f*(C.mode==1?13021:10761)>>12;int b=0;while(g>1023){g>>=1;b++;}
     fm(0x20+k,0x21);fm(0x40+k,hiss?0x28:63);fm(0xC0+k,hiss?0x0E:0);
     fm(0x43+k,g?fm_level(v):63);fm(0xA0+k,g);fm(0xB0+k,0x20|b<<2|g>>8);}}
 static void card_start(int wish){snd_init();if(wish!=QUIET&&wish!=ADLIB&&sb_start())card=BLASTER;else if(wish!=QUIET&&fm_start())card=ADLIB;}

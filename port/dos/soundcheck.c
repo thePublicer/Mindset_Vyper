@@ -5,7 +5,9 @@
 #include "../player.c"
 #undef main
 #define C D
+#define GROUP GROUP2
 #include "sound.h"
+#undef GROUP
 #undef C
 static FILE*w[2];static float*pcm[2];
 static void head(FILE*f,int rate,long n){u8 h[44]="RIFF    WAVEfmt ";u32*q=(u32*)(h+16);*(u32*)(h+4)=36+2*n;q[0]=16;*(u16*)(h+20)=1;*(u16*)(h+22)=1;*(u32*)(h+24)=rate;*(u32*)(h+28)=rate*2;*(u16*)(h+32)=2;*(u16*)(h+34)=16;memcpy(h+36,"data",4);*(u32*)(h+40)=2*n;fseek(f,0,0);fwrite(h,44,1,f);}
@@ -27,6 +29,6 @@ int main(int c,char**v){size_t l;u8*d=SDL_LoadFile(v[1],&l);char p[300];boot(d);
   int fields=c>3?atoi(v[3]):7200;pcm[0]=calloc(fields/60+2,4*RATE);pcm[1]=calloc(fields/60+2,4*SND_RATE);
   for(int i=0;i<fields;i++){if(i==2400)press(0x3920);if(i>3000)joy=0x3f&~(i/90%3==0?16:i/90%3==1?24:20);if(i==4000||i==5500)press(0x3920);
     run_field();for(int j=0;j<an;j++){s16 s=abuf[j]*32767;fwrite(&s,2,1,w[0]);pcm[0][n0++]=abuf[j];}an=0;
-    due+=SND_RATE/60.;int n=due;due-=n;u8 b[400];snd_take();snd_render(b,n);for(int j=0;j<n;j++){s16 s=(b[j]-128)*180;fwrite(&s,2,1,w[1]);pcm[1][n1++]=(b[j]-128)/182.;}}
+    due+=SND_RATE/60.;int n=due;due-=n;u8 b[400];snd_take();snd_render(b,n);for(int j=0;j<n;j++){s16 s=(b[j]-128)*170;fwrite(&s,2,1,w[1]);pcm[1][n1++]=(b[j]-128)/192.;}}
   head(w[0],RATE,n0);head(w[1],SND_RATE,n1);fclose(w[0]);fclose(w[1]);
   compare(3,39,"music");compare(48,fields/60,"play");}

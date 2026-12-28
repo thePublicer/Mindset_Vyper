@@ -154,8 +154,8 @@ static void beat(void){static int pattern,at[3],left[3];u8*g=title+0x118;u16 mas
   for(int k=0;k<3;k++){if(left[k]){left[k]--;continue;}u8*n=title+0x14C+pattern+32*k+at[k];
     g[2+2*k]=n[0];g[3+2*k]=n[1];mask|=1|4<<k;int b=(n[2]|n[3]<<8)-1;if(b<0)b=0;left[k]=b;at[k]+=4*b+4;}
   snd_write(mask,g);}
-#define BEAT_TICKS 9 /* 0.15 s, the tempo of the original's delay loop */
-static void play_title(void){u32 last=ticks,next=ticks,keys=pressed;ASM("cli");snd_set_mode(1);snd_write(0xFFFF,title+0x118);ASM("sti");
+#define BEAT_TICKS (9+!(++beats&3)) /* 9, 9, 9, 10: 0.154 s, the tempo of the original's delay loop */
+static void play_title(void){static u8 beats;u32 last=ticks,next=ticks,keys=pressed;ASM("cli");snd_set_mode(1);snd_write(0xFFFF,title+0x118);ASM("sti");
   while(pressed==keys){if(ticks==last)continue;last=ticks;ASM("cli");if(card==ADLIB)fm_tick();stick_poll();ASM("sti");type();
     if((s32)(last-next)>=0){next+=BEAT_TICKS;ASM("cli");beat();ASM("sti");}
     if(quit||(stop_at&&ticks>=stop_at))leave();}

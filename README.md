@@ -93,8 +93,8 @@ Cheats are off until you turn them on:
 They work by stepping past a few places in the running game (`port/machine.h`, and `port/dos/extras.h` for DOS); the disk is never changed.
 
 Speed is set to match two facts measured on real machines (in Mindset_Rust's `docs/ACCURACY.md`): the title music's beat, and about
-10 pictures a second in flight. It is an estimate in between. Sound is a model of the sound processor, not an exact
-emulation, and the text font is a plain one drawn for this project. Hits make the whole screen flash, as in the original.
+10 pictures a second in flight. It is an estimate in between. Sound is a model of the sound processor that follows its loop step by step. It was
+checked against the real chip program run in Mindset_Rust, for all 23 effects, and against recordings of a real Mindset's title music. Only the noise is our own, shaped like the original's, and the text font is a plain one drawn for this project. Hits make the whole screen flash, as in the original.
 
 ## Sector editor
 
@@ -198,8 +198,8 @@ laser/missile, P the crosshair, Return the scanner view, Esc restarts. A key wit
   stand-ins for the BIOS, through title, demo, play, all nine sector layouts, gate, tunnel and the ending.
 - Those runs changed memory to jump to sectors, so later sectors were seen with sector 0's difficulty, and nobody has played it through.
 - `vyrun` does not draw BIOS text and its speed is approximate.
-- The WAVs are synthesised from the sound chip's documentation, not recorded. Music pitch and tempo follow the
-  hardware measurements in Mindset_Rust; tone, noise and note attack are approximate. No WAV was compared with a real machine.
+- The WAVs are synthesised with a model of the sound chip (the one in `port/csp.h`), not recorded. Music pitch and tempo follow
+  recordings of a real Mindset; the effects follow the chip's program as Mindset_Rust runs it. The noise is similar, not the same.
 
 ## References
 
