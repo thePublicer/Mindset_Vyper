@@ -40,6 +40,10 @@
         .equ    PERIOD,435              | 8154 samples a second, as often as the Mindset's sound chip goes round its loop
         .equ    MASKED,0x1000           | the noise with some bits only, 16 times 2048 bytes
         .equ    LOOPS,0x10000           | eight loops of up to 4096 samples, below the program
+        .equ    TITLE,0x9000            | from title.bin, while the title shows: colours, notes,
+        .equ    CREDITS,TITLE+2048      | one bit plane,
+        .equ    PICTURE,CREDITS+8000    | and four, in the memory of the loops
+        .equ    MUSIC_PERIOD,359        | the sound chip's loop is shorter for music
         .equ    HISS,4096               | (each_buffer counts on 4096)
 | the game's tables of boxes, from wall_left
         .equ    W_Z,G_wall_z-G_wall_left
@@ -64,6 +68,11 @@ _start: lea     0xdff000,%a6
         move.w  #0x7fff,DMACON(%a6)
         lea     0x7fffc,%sp
         lea     bss,%a0
+        lea     TITLE,%a1
+        move.w  #(PICTURE+32000-TITLE)/4-1,%d0
+1:      move.l  (%a0)+,(%a1)+
+        dbra    %d0,1b
+        lea     bss,%a0
         move.l  #(bss_end-bss)/4-1,%d0
 1:      clr.l   (%a0)+
         subq.l  #1,%d0
@@ -71,11 +80,18 @@ _start: lea     0xdff000,%a6
         move.l  #zero_divide,0x14
         move.l  #each_field,0x6c
         move.l  #each_buffer,0x70
-        bsr     tables
-        bsr     sound_start
-        move.w  #0xc0a0,INTENA(%a6)     | vertical blank, first sound channel
+        move.w  #0xc020,INTENA(%a6)     | vertical blank
         move.w  #0x2000,%sr
-        bsr     display
+        tst.w   skip_title
+        bne.s   1f
+        bsr     credits
+1:      bsr     tables                  | these two take a while
+        bsr     sound_start
+        move.w  #0x8080,INTENA(%a6)     | first sound channel
+        tst.w   skip_title
+        bne.s   1f
+        bsr     title
+1:      bsr     display
         move.b  #0xff,0xbfd400          | timer A of the second CIA runs free, timer B counts its turns
         move.b  #0xff,0xbfd500
         move.b  #0xff,0xbfd600
@@ -94,6 +110,8 @@ _start: lea     0xdff000,%a6
         moveq   #0,%d4
         moveq   #0,%d5
         moveq   #0,%d6
+        clr.w   fields
+        move.w  title_choice,flying
         jra     main_loop
 
 | A division by zero looks like any other overflow: the V flag is set.
@@ -1509,6 +1527,164 @@ sound_write:
         movem.l (%sp)+,%d0-%d4/%a1/%a2
         rts
 
+| ==== the title: credits for three seconds, then the picture with its music ====
+| Fire or any key: fly.  Left mouse button: the battle test.
+pressed:                                | fire, mouse, or a key going down: Z set.  Changes d0, d1.
+        btst    #3,0xbfed01             | has the keyboard sent something?
+        beq     fire
+        move.b  0xbfec01,%d1
+        or.b    #0x40,0xbfee01          | say that it was read, for at least 85 microseconds
+        move.w  #150,%d0
+1:      dbra    %d0,1b
+        and.b   #0xbf,0xbfee01
+        btst    #0,%d1                  | the bits come upside down, "key let go" last; so do the two codes sent at power on
+        beq     fire
+        moveq   #0,%d0
+        rts
+credits:
+        move.w  TITLE,%d0
+        bsr     colour
+        move.w  %d0,title_colours+2
+        move.w  TITLE+8,%d0             | colour 4, here the only plane's
+        bsr     colour
+        move.w  %d0,title_colours+6
+        move.l  #CREDITS,%d0
+        move.w  %d0,title_planes+6
+        swap    %d0
+        move.w  %d0,title_planes+2
+        bsr     vblank
+        move.l  #title_copper,COP1LC(%a6)
+        move.w  %d0,COPJMP1(%a6)
+        move.w  #0x8380,DMACON(%a6)
+        rts
+title:
+1:      bsr     vblank
+        bsr     pressed
+        beq.s   2f
+        cmp.w   #150,fields
+        blt.s   1b
+2:      bsr     vblank
+        move.w  #0x4200,title_depth
+        lea     TITLE,%a0
+        lea     title_colours+2,%a1
+        moveq   #15,%d3
+1:      move.w  (%a0)+,%d0
+        bsr     colour
+        move.w  %d0,(%a1)
+        addq.l  #4,%a1
+        dbra    %d3,1b
+        lea     title_planes+2,%a1
+        move.l  #PICTURE,%d1
+        moveq   #3,%d3
+1:      move.w  %d1,4(%a1)
+        swap    %d1
+        move.w  %d1,(%a1)
+        swap    %d1
+        add.l   #8000,%d1
+        addq.l  #8,%a1
+        dbra    %d3,1b
+        move.w  #0x0080,INTENA(%a6)     | the sound chip's music mode, with the title's registers
+        lea     chip,%a1
+        lea     TITLE+34,%a0
+        moveq   #25,%d0
+1:      move.b  (%a0)+,(%a1)+
+        dbra    %d0,1b
+        lea     chip,%a1
+        move.b  (%a1),GO(%a1)
+        move.b  10(%a1),VOLUME(%a1)
+        move.b  11(%a1),VOLUME+1(%a1)
+        move.b  12(%a1),VOLUME+2(%a1)
+        move.w  TITLE+32,beat_left
+        move.w  #1,music
+        move.w  #MUSIC_PERIOD,%d0
+        move.w  %d0,AUD0+6(%a6)
+        move.w  %d0,AUD0+22(%a6)
+        move.w  #0x8080,INTENA(%a6)
+        .globl  music_on
+music_on:
+1:      bsr     vblank                  | let go of a button pressed for the credits
+        bsr     fire
+        beq.s   1b
+2:      bsr     vblank
+        bsr     pressed
+        bne.s   2b
+        btst    #6,0xbfe001
+        beq.s   1f
+        move.w  #1,title_choice
+1:      move.w  #0x0080,INTENA(%a6)     | the chip as it is for the flight
+        clr.w   music
+        lea     chip,%a0
+        moveq   #22,%d0
+1:      clr.w   (%a0)+
+        dbra    %d0,1b
+        move.w  #0xffff,chip+20
+        lea     buffers,%a0
+        moveq   #BLOCKS*16-1,%d0
+1:      clr.l   (%a0)+
+        dbra    %d0,1b
+        move.w  #PERIOD,%d0
+        move.w  %d0,AUD0+6(%a6)
+        move.w  %d0,AUD0+22(%a6)
+        move.w  #0x8080,INTENA(%a6)
+        move.w  #0x0100,DMACON(%a6)     | a dark screen until the flight has one
+1:      bsr     vblank
+        bsr     fire
+        beq.s   1b
+        rts
+
+| Once in 32 samples: is it time for the next beat?  A pattern is 96 bytes, three voices of eight notes (pitch, beats); 9999 ends the tune.
+music_tick:
+        sub.w   #256,beat_left
+        bgt     9f
+        move.w  TITLE+32,%d0
+        add.w   %d0,beat_left
+        movem.l %d3-%d5/%a0-%a3,-(%sp)
+        lea     tune,%a3                | pattern, then of each voice: place, beats left
+        lea     TITLE+60,%a2
+        tst.w   4(%a3)
+        bne.s   3f
+        cmp.w   #32,2(%a3)
+        blt.s   1f
+        add.w   #96,(%a3)
+        bra.s   2f
+1:      move.w  (%a3),%d3
+        add.w   2(%a3),%d3
+        cmp.w   #9999,(%a2,%d3.w)
+        bne.s   3f
+        clr.w   (%a3)
+2:      clr.w   2(%a3)
+        clr.w   6(%a3)
+        clr.w   10(%a3)
+        move.w  (%a3),%d3
+        cmp.w   #9999,(%a2,%d3.w)
+        bne.s   3f
+        clr.w   (%a3)
+3:      move.w  (%a3)+,%d3
+        lea     FREQ(%a5),%a1
+        moveq   #2,%d4
+4:      tst.w   2(%a3)
+        beq.s   5f
+        subq.w  #1,2(%a3)
+        bra.s   7f
+5:      move.w  %d3,%d5
+        add.w   (%a3),%d5
+        move.w  (%a2,%d5.w),(%a1)
+        move.b  (%a5),GO(%a5)           | a note in one voice starts the envelopes of all
+        move.w  2(%a2,%d5.w),%d5
+        subq.w  #1,%d5
+        bpl.s   6f
+        moveq   #0,%d5
+6:      move.w  %d5,2(%a3)
+        lsl.w   #2,%d5
+        addq.w  #4,%d5
+        add.w   %d5,(%a3)
+7:      addq.l  #4,%a3
+        addq.l  #2,%a1
+        add.w   #32,%d3
+        dbra    %d4,4b
+        movem.l (%sp)+,%d3-%d5/%a0-%a3
+9:      rts
+
 | A buffer has begun to play: fill the other one.
 each_buffer:
         movem.l %d0-%d7/%a0-%a6,-(%sp)
@@ -1536,7 +1712,11 @@ each_buffer:
         add.w   %d0,%a2                 | the same for both noisy voices
         moveq   #BLOCKS-1,%d7
 block:  move.w  %d7,-(%sp)
+        tst.w   music
+        beq.s   1f
+        bsr     music_tick
 | the slow jobs
+1:
         move.b  ENV(%a5),%d1
         moveq   #0x15,%d0
         and.b   GO(%a5),%d0             | begin a rise
@@ -1616,6 +1796,8 @@ env_done:
 | 32 samples.  A voice's loudness is its share of the loop, and a little of the voice before it.
 | A voice without a volume of its own still has that little in the original; it is left out here, for it costs as much time as a loud one.
         moveq   #0,%d6                  | nothing in the buffer yet
+        tst.w   music
+        bne     tones
         .macro  voice k,before,share,play
         .if     \k-2
         cmp.w   #\k,hum_voice           | played by the other two channels
@@ -1643,6 +1825,7 @@ env_done:
         voice   0,2,share_22,noisy_voice
         voice   1,0,share_16,noisy_voice
         voice   2,1,share_51,clean_voice
+voices_done:
         lea     32(%a2),%a2
         tst.w   %d6
         bne.s   1f
@@ -1671,6 +1854,34 @@ env_done:
 1:
         movem.l (%sp)+,%d0-%d7/%a0-%a6
         rte
+
+| Music: three clean tones.  The fourth voice of this mode never sounds in the title.
+        .macro  tone k,before,share
+        moveq   #0,%d0
+        move.b  VOLUME+\k(%a5),%d0
+        beq.s   1f
+        mulu    #\share*369,%d0
+        .if     \before-3
+        moveq   #0,%d1
+        move.b  VOLUME+\before(%a5),%d1
+        .else
+        move.w  #255,%d1
+        .endif
+        mulu    #3*369,%d1
+        add.l   %d1,%d0
+        lsr.l   #8,%d0
+        and.w   #0xff00,%d0
+        beq.s   1f
+        lea     waves,%a3
+        add.w   %d0,%a3
+        moveq   #\k,%d0
+        bsr     clean_tone
+1:
+        .endm
+tones:  tone    0,1,15
+        tone    2,0,14
+        tone    1,3,25
+        bra     voices_done
 
 | The engine's hum is a noisy tone that stays the same for seconds, and so are parts of other sounds.  Such a voice is made once, as a
 | loop of about half a second, 128 samples at each buffer, and from then on the other two channels play it by themselves.
@@ -1942,6 +2153,7 @@ pure_noise:
 1:      samples 2,0,1
 clean_voice:
         moveq   #2,%d0
+clean_tone:
         bsr     voice_ready
         move.l  %a2,-(%sp)
 clean:  tst.w   %d6
@@ -2170,6 +2382,26 @@ cop_colours:
 cop_planes:
         .word   0x00e0,0,0x00e2,0,0x00e4,0,0x00e6,0
         .word   0xffff,0xfffe
+title_copper:
+        .word   0x008e,0x2c81,0x0090,0xf4c1,0x0092,0x0038,0x0094,0x00d0
+        .word   0x0100
+title_depth: .word 0x1200
+        .word   0x0102,0x0000,0x0104,0x0000,0x0108,0,0x010a,0
+title_colours:
+        .set    c,0x0180
+        .rept   16
+        .word   c,0
+        .set    c,c+2
+        .endr
+title_planes:
+        .set    c,0x00e0
+        .rept   8
+        .word   c,0
+        .set    c,c+2
+        .endr
+        .word   0xffff,0xfffe
+        .globl  skip_title
+skip_title: .word 0                     | 1: straight to the battle test, for run68.c
 stick:  .word   0x3f3f
 | ---- battle.bin, made by capture.c from your disk ----
         .equ    MOST,400                | pictures
@@ -2180,6 +2412,7 @@ count:  .incbin "battle.bin"
         .equ    font,sums+MOST*4
         .equ    pages,font+512
         .equ    game_memory,pages+32000
+        .balign 4
         .bss
         .balign 4
 bss:
@@ -2236,6 +2469,10 @@ sound_wait: .space 2
 random: .space  2
 playing: .space 4
 chip:   .space  46
+music:  .space  2
+beat_left: .space 2
+tune:   .space  14
+title_choice: .space 2
 hum_key: .space 4                       | pitch, noise, bits of the place
 hum_next: .space 4
 hum_seen: .space 2

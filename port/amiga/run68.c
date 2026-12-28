@@ -1,6 +1,8 @@
 /* Runs the Amiga program on this computer beside the recording of the original, and stops at the first difference.
  *   cc -O2 -o run68 port/amiga/run68.c -lm && run68 program.bin symbols ref.bin [picture-to-trace]
  * SOUNDS=1: plays the game's 23 sounds one after another instead of comparing pictures.  WAV=dir: keeps what is heard, amiga.wav and model.wav.
+ * TITLE=title_ref.bin: compares the title's two pictures and its music instead, then presses fire and flies.
+ * PRESS=1 or 2 with it: only ends the title with fire or the mouse button, and says what comes next.
  * FLY=n: afterwards flies freely for n fields.
  * symbols: output of m68k-elf-nm.  This knows the 68000 instructions and the blitter modes the program uses, not a whole Amiga. */
 #include <stdio.h>
@@ -42,17 +44,18 @@ static void blit(u16 size){int h=size>>6?size>>6:1024,w=size&63?size&63:64;u16 c
     for(int i=0;i<4;i++)if(c0&(i==0?0x200:i==1?0x400:i==2?0x800:0x100))p[i]+=mod[i];}
   if(c0&0x800)K[0x74/2]=mw(p[2]-mod[2]-2);
   for(int i=0;i<4;i++){K[(0x48+4*i)/2]=p[i]>>16;K[(0x4a+4*i)/2]=p[i];}}
-static u32 timer=0xffffff;static int intena,dmacon,joy,button;static long hum_at;
+static u32 timer=0xffffff;static int intena,dmacon,joy,button,key;static long hum_at;
 static u32 rd(u32 a,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0x80000){u32 v=0;for(int i=0;i<n;i++)v=v<<8|M[a+i];return v;}
   if(a>=0xdff000&&a<0xdff200){a&=0x1ff;if(a==2)return 0;if(a==0xc)return joy;if(a==0x1e)return 0x20;if(a==0x1f)return 0x20;return 0;}
-  if(a>=0xbfd000&&a<0xbfe002){if(a==0xbfd600)return timer>>16&255;if(a==0xbfd500)return timer>>8&255;if(a==0xbfd400)return timer&255;return a==0xbfe001&&button?0x7f:0xff;}
+  if(a>=0xbfd000&&a<0xbfe002){if(a==0xbfd600)return timer>>16&255;if(a==0xbfd500)return timer>>8&255;if(a==0xbfd400)return timer&255;return a==0xbfe001&&button?button==2?0xbf:0x7f:0xff;}
+  if(a==0xbfed01)return key?8:0;if(a==0xbfec01){int k=key;key=0;return k;}if(a==0xbfee01)return 0;
   stop("read outside");return 0;}
-static void wr(u32 a,u32 v,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0x80000){if(a<LOAD&&a>=0x100&&(a<0x1000||a+n>0x18000||a+n>0x9000&&a<0x10000))stop("write below the program");
+static void wr(u32 a,u32 v,int n){a&=0xffffff;if(n>1&&a&1)stop("odd address");if(a+n<=0x80000){if(a<LOAD&&a>=0x100&&(a<0x1000||a+n>0x18000))stop("write below the program");
     if(trace>1&&a>=gm&&a<gm+HIGH-LOW)printf("w%d %05x %0*x  %s\n",n,(n==1?(a^1):a)-gm+LOW,2*n,v&(n==4?~0u:(1u<<8*n)-1),where(opc));
     for(int i=0;i<n;i++)M[a+i]=v>>8*(n-1-i);return;}
   if(a>=0xdff000&&a<0xdff200){a&=0x1fe;if(n==1)stop("byte to a chip");if(n==4){wr(0xdff000+a,v>>16,2);wr(0xdff002+a,v&0xffff,2);return;}
     K[a/2]=v;if(a==0x58)blit(v);if(a==0x96){int o=dmacon;dmacon=v&0x8000?dmacon|v:dmacon&~v;if(dmacon&~o&4)hum_at=0;}if(a==0x9a)intena=v&0x8000?intena|v:intena&~v;return;}
-  if(a>=0xbfd000&&a<0xbfe202)return;stop("write outside");}
+  if(a>=0xbfd000&&a<0xbfe202||a==0xbfee01)return;stop("write outside");}
 /* ---- interrupts: a field is about 13,000 instructions, and a sound buffer takes about as long ----
  * The same register settings go to the sound model of the other versions; both sounds are kept, side by side. */
 static int level=7,asked;static long next3=13000,next4=6000,tick;static u32 aud;static FILE*wav[2];static long wn[2];static float*pcm[2];static long np[2];
@@ -132,11 +135,35 @@ static void interrupts(void){tick++;if(!(intena&0x4000))return;
   else if(tick>=next3&&level<3&&intena&0x20){next3=tick+13000;interrupt(3,0x6c);}}
 static void sound_write(void){u8 g[26];for(int i=0;i<26;i++)g[i]=M[(A[0]+i)^1];csp_write(D[3],g);}
 static int cmp(const void*a,const void*b){long x=hot[*(int*)a],y=hot[*(int*)b];return x<y?1:x>y?-1:0;}
+/* what the copper list at a shows, 320 x 200 */
+static void shown(u32 a,u8*d,u16*col){u32 p[8]={0};int depth=0;for(;mw(a)!=0xffff;a+=4){int r=mw(a),v=mw(a+2);if(r==0x100)depth=v>>12&7;if(r>=0x180&&r<0x1c0)col[(r-0x180)/2]=v;
+    if(r>=0xe0&&r<0x100){u32*q=p+(r-0xe0)/4;*q=r&2?*q&~0xffff|v:*q&0xffff|v<<16;}}
+  for(int y=0;y<200;y++)for(int x=0;x<320;x++){int v=0;for(int k=0;k<depth;k++)v|=(M[p[k]+y*40+x/8]>>(7-x%8)&1)<<k;d[y*320+x]=v;}}
+static int tv(int c){int o=0;for(int k=0;k<3;k++)o=o<<4|(c>>3*k&7)<<1|(c>>3*k+2&1);return o;}
+/* the title, against what the original showed and played */
+static void title(const char*file){static u8 want[2][64000],d[64000];u16 col[32],pal[16];FILE*f=fopen(file,"rb");if(!f)stop("no title_ref.bin");fread(want,1,sizeof want,f);fread(pal,2,16,f);
+  int press=getenv("PRESS")?atoi(getenv("PRESS")):0;u32 on=S("music_on"),main_=S("main_loop"),sw=S("sound_write"),halt=S("halted"),cop=S("title_copper");int bad=0;
+  while(tick<13000*120){interrupts();step();}shown(cop,d,col);for(int i=0;i<64000;i++)bad+=d[i]*4!=want[0][i];bad+=col[0]!=tv(pal[0])||col[1]!=tv(pal[4]);
+  while(PC!=on){interrupts();step();}long secs=tick/13000;shown(cop,d,col);int bad2=0;for(int i=0;i<64000;i++)bad2+=d[i]!=want[1][i];for(int i=0;i<16;i++)bad2+=col[i]!=tv(pal[i]);
+  printf("title: credits %d dots wrong, picture after %ld fields %d dots or colours wrong\n",bad,secs,bad2);
+  if(press){for(int i=0;i<3;i++){button=i==1?press:0;for(long t=tick+40000;tick<t&&PC!=main_;){interrupts();step();}}while(PC!=main_){interrupts();step();}
+    printf("title: %s: %s\n",press==2?"mouse button":"fire",mw(S("flying"))?"flight":"battle test");exit(0);}
+  long from=np[0];while(np[0]-from<31*9880){interrupts();step();}np[0]-=from;memmove(pcm[0],pcm[0]+from,4*np[0]);
+  shown(cop,d,col);int bad3=0;for(int i=0;i<64000;i++)bad3+=d[i]!=want[1][i];if(bad3){printf("the music changed %d dots of the picture\n",bad3);bad2+=bad3;}
+  s16 q;np[1]=0;while(fread(&q,2,1,f)==1&&np[1]<3000000)pcm[1][np[1]++]=q/32767.;fclose(f);
+  if(getenv("WAV"))for(int k=0;k<2;k++){fseek(wav[k],44,0);wn[k]=0;long n=np[k];np[k]=3000000;for(long i=0;i<n;i++)put(k,pcm[k][i]);np[k]=n;head(wav[k],k?48000:9880,wn[k]);fclose(wav[k]);wav[k]=fopen("/dev/null","wb");}
+  compare("music",.3,15);compare("again",15,30.5);
+  /* the code of a key going up must do nothing; the space bar going down (bits upside down, that one last) ends the title */
+  key=0x7e;for(long t=tick+40000;tick<t;){interrupts();step();}if(key||!M[S("music")+1])stop("a key going up");
+  np[0]=np[1]=0;key=0x7f;while(PC!=main_){interrupts();step();}csp_init();
+  for(long t=tick+13000L*400;tick<t;){button=tick/13000%7<3;interrupts();if(PC==sw)sound_write();step();if(PC==halt)stop("the program gave up");}
+  compare("flight",1,np[1]/48000.-.2);exit(bad||bad2);}
 int main(int c,char**v){if(c<4)return 1;FILE*f=fopen(v[1],"rb");fread(M+LOAD,1,sizeof M-LOAD,f);fclose(f);f=fopen(v[2],"r");char t;while(nsym<6000&&fscanf(f,"%x %c %39s",&sym[nsym].a,&t,sym[nsym].n)==3)if(t!='a')nsym++;else if(!strncmp(sym[nsym].n,"G_",2)){var[nvar].a=sym[nsym].a;strcpy(var[nvar++].n,sym[nsym].n+2);}fclose(f);
   f=fopen(v[3],"rb");int from=c>4?atoi(v[4]):-1;static u8 ref[HIGH-LOW],page[16000];u32 chk=S("checked"),halt=S("halted"),res=S("results");gm=S("game_memory");u32 rq=0,rq2=0;for(int i=0;i<nvar;i++){if(!strcmp(var[i].n,"sound_request"))rq=var[i].a;if(!strcmp(var[i].n,"sound_request_hi"))rq2=var[i].a;}u32 num=S("number"),pg=S("page");
   u32 sw=S("sound_write"),st=S("sound_tick");int sounds=!!getenv("SOUNDS");for(int k=0;k<2;k++)pcm[k]=calloc(3000000,4);static double begin[30];
 csp_init();if(getenv("WAV"))for(int k=0;k<2;k++){char p[400];snprintf(p,400,"%s/%s.wav",getenv("WAV"),k?"model":"amiga");wav[k]=fopen(p,"wb");}else wav[0]=wav[1]=fopen("/dev/null","wb");for(int k=0;k<2;k++)fseek(wav[k],44,0);
   int pictures=rd(S("count"),2);long at=0,most=0;PC=LOAD;A[7]=0x7fffc;if(from==1)trace=c>5?2:1;
+  const char*tr=getenv("TITLE");if(tr)title(tr);else wr(S("skip_title"),1,2);
   for(;;){interrupts();if(PC==sw)sound_write();
     if(sounds&&PC==st){int n=rd(num,2);if(n%13==0&&n<299){u32 q=1u<<n/13;wr(gm+rq,q&0xffff,2);wr(gm+rq2,q>>16,2);begin[n/13]=np[1]/48000.;begin[n/13+1]=0;}}
     if(PC==chk){int n=rd(num,2);if(trace)exit(0);long now=count-at;at=count;if(now>most)most=now;fread(ref,1,sizeof ref,f);fread(page,1,sizeof page,f);int bad=0;
