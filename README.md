@@ -138,7 +138,8 @@ shakes. Brightness is not fitted, so dark colours come out lighter than in the v
 
 ## Tool-assisted play (TAS)
 
-The Mac, Windows and Linux player can record your input, go back and try again, and replay a run exactly. Press T to turn these keys on and off.
+The players for Mac, Windows, Linux and the browser can record your input, go back and try again, and replay a run exactly. Press T to turn these keys on
+and off; the browser also has buttons for them.
 They take the place of the cheats 1, 2 and 3; hold the stick, or press Space and so on, while you step.
 
 | Key | Does |
@@ -152,10 +153,10 @@ They take the place of the cheats 1, 2 and 3; hold the stick, or press Space and
 | V, L | save the state, load it and stop there |
 | U | watch the movie from the start |
 | J | while watching: stop there and record on |
-| K | save the movie; to open one, drop it on the window or press O |
+| K | save the movie; to open one, drop it on the window or press O (browser: *Open movie*) |
 
 Recording is always on, from the moment the disk starts, so you can also press T in the middle of a game and save it with K. A recording made with these
-keys on and not saved goes into the player's settings folder as `unsaved-DATE.vtas`.
+keys on and not saved goes into the player's settings folder as `unsaved-DATE.vtas`. The browser keeps only the last one, and shows a button to open it.
 
     build/player --replay vyper.img run.vtas     # no window: is it exact, when was each sector reached, and the final score
 
@@ -163,8 +164,8 @@ A movie is a text file with only the input in it, so you can share it. It needs 
 made with cheats says so. The file holds sums of the game's memory, so a replay that goes out of step is noticed. Save states contain the game, so
 they are never written to a file and are gone when you close the player.
 
-The player's timing is an estimate of the real machine's, so do not expect a movie to work on a real Mindset. The DOS and Amiga versions keep other time,
-and the browser version has no movies yet.
+The player's timing is an estimate of the real machine's, so do not expect a movie to work on a real Mindset. The DOS and Amiga versions keep other time.
+The other players take each other's movies: they all share `port/tas.h`. `port/test/webcheck.js` compares the browser version with the desktop player.
 
 ## Where things are
 

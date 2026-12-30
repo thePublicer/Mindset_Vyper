@@ -1,4 +1,4 @@
-/* tascheck disk.img [minutes] [seed]: play wildly, with save states and restarts, then replay the movie and compare everything.
+/* tascheck disk.img [minutes] [seed] [movie to write]: play wildly, with save states and restarts, then replay the movie and compare everything.
  *   cc -O2 -w -o build/tascheck port/test/tascheck.c -lm && build/tascheck vyper.img 3 */
 #include "../machine.h"
 #include "../tas.h"
@@ -13,6 +13,7 @@ int main(int n,char**v){static u8 d[DISK_SIZE],a[MACHINE_SIZE],b[MACHINE_SIZE];F
     if(!rnd(400))slot_save(rnd(SLOTS));if(!rnd(1100)){if(slot_load(rnd(SLOTS))>0)loads++;}
     tas_field();an=0;int s=sector_now();if(s>=0&&s<9)hits[s]++;}
   machine_save(a);char*t=movie_text();printf("%d fields, %d events, %ld states loaded, %d bytes; sectors",mv.n,mv.ne,loads,(int)strlen(t));for(int i=0;i<9;i++)printf(" %d",hits[i]);puts("");
+  if(n>4){FILE*o=fopen(v[4],"w");fputs(t,o);fclose(o);}
   slots_clear();const char*e=movie_open(t,d);NEED("movie reads back",!e);if(e){puts(e);return 1;}
   char*t2=movie_text();NEED("and writes the same text",!strcmp(t,t2));
   while(tas_field())an=0;machine_save(b);NEED("replay ends in exactly the same machine",!memcmp(a,b,MACHINE_SIZE)&&!T.wrong);
