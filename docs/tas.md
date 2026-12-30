@@ -10,6 +10,7 @@ This page explains how that works in the players for Mac, Windows, Linux and the
 - [Making a run](#making-a-run)
 - [The movie file](#the-movie-file)
 - [Knowing that a replay is exact](#knowing-that-a-replay-is-exact)
+- [Making a video](#making-a-video)
 - [Save states](#save-states)
 - [Cheats](#cheats)
 - [The bot that finishes the game](#the-bot-that-finishes-the-game)
@@ -104,6 +105,23 @@ You can check a movie without watching it. This takes seconds, because nothing i
     build/player --replay vyper.img movies/vyper-complete.vtas
 
 It lists when each sector was reached, then the length, the re-records, whether cheats were used, and `exact` if every sum was right.
+
+## Making a video
+
+A movie can only be watched in a player. To show a run to anyone, turn it into an MP4: press **E** in TAS mode, or use the command
+
+    build/player --video vyper.img movies/vyper-complete.vtas run.mp4
+
+- **It needs [ffmpeg](https://ffmpeg.org)**, a free program that does the encoding. The player looks for it next to itself, in the search path and in the usual places on a
+  Mac; to use another one, put its full path in the environment variable `VYPER_FFMPEG`.
+- **It is not filmed from the screen.** The player replays the movie from the start and hands over one picture for every field, so the video has 60 pictures a second
+  and never stutters, however slow the computer is. It goes through the movie twice: first for the sound, then for the pictures.
+- **The picture** is 1360 x 1008, with the border and the shaking, but without the TAS display. It has the colours you chose with **C**; on the command line, add `tv`,
+  `composite` or `monitor`.
+- **Your recording is safe.** Afterwards the player is back where you were, and you can go on. Escape stops a video that is being made.
+
+A movie holds only your input, but a video shows the game itself. That is worth a thought before you publish one. The game also flashes when you are hit,
+so warn your viewers.
 
 ## Save states
 
