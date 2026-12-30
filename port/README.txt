@@ -22,6 +22,12 @@ The editor is VyperSectorEditor.html on the download page; open it in a browser.
 Cheats: 1 endless fuel, 2 shield, 3 missiles always destroy targets,
         G destroy all targets, N / B next / previous sector
 
+Tool-assisted play: T turns these keys on and off.
+        R new recording, U watch it, J record on from here, K save the movie
+        . one field, / one picture, Tab stop or run, - and = speed
+        0-9 choose a save state, V save it, L load it
+Drop a .vtas movie on the window to watch it. Movies hold only your input.
+
 The screen flashes when you are hit, as in the original.
 On Windows, pressing Shift five times can bring up Sticky Keys; use X for the throttle instead.
 

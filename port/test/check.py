@@ -18,6 +18,11 @@ need("picture after a key %08x" % crc("after"), crc("after") == 0x2702A1BA)
 s = array.array("h"); s.frombytes(open(os.path.join(d, "test.wav"), "rb").read()[44:])
 if sys.byteorder == "big": s.byteswap()
 s = s[48000:4 * 48000]; hz = sum(a < 0 <= b for a, b in zip(s, s[1:])) / 3; rms = math.sqrt(sum(x * x for x in s) / len(s))
+movie = os.path.join(d, "test.vtas"); m = open(movie).read()
+need("movie of the run: " + m.split()[-1], m.split()[-1] == "aa4191e3")          # the same sum on every system
+run("--replay", disk, movie)
+open(movie, "w").write(m.replace(" key=1c0d", ""))
+need("a changed movie is noticed", subprocess.run([player, "--replay", disk, movie], stdout=subprocess.DEVNULL).returncode == 1)
 need("tone %.1f Hz, level %.0f" % (hz, rms), abs(hz - 441.7) < 2 and abs(rms - 3239) < 65)
 if "--window" in sys.argv:
     bmp = os.path.join(d, "window.bmp"); run("--selftest", disk, "4", bmp)

@@ -64,6 +64,7 @@ static u16 sIP,sCS,sSP; static uint64_t next_field; static long fields,flips;
 static void boot(const u8*disk){memset(M,0,sizeof M);memset(R,0,sizeof R);memset(S,0,sizeof S);memset(pal,0,sizeof pal);
   img=(u8*)disk;imglen=DISK_SIZE;memcpy(M+0x7C00,img,512);S[CS]=0x7c0;IP=0;R[SP]=0x500;IF_=1;DF=0;
   mode=1;active=flip_pending=in_isr=nk=gfx_on=border=0;isr_o=isr_s=0;joy=0x3f;scrpos=0x8b;block_keys=1;outdir=".";
+  clkq=rop=trans=dst=cx0=cy0=0;dstw=80;dsth=200;cy1=199;cx1=319;CF=PF=AF=ZF=SF=TF=OF=0;memset(curx,0,sizeof curx);memset(cury,0,sizeof cury); /* the same start every time */
   want_gate=skip_tunnel=meddled=jumped=0;want_sector=-1;clk=aclk=gcp_done=0;next_field=FIELD;fields=flips=0;csp_init();on_sound=sound_event;}
 /* Run to the end of the current field, then start the game's display interrupt (line 199). */
 static void run_field(void){

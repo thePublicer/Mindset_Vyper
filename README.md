@@ -136,6 +136,36 @@ It is a model of a plain NTSC TV. Its hues are fitted to a real Mindset's compos
 1984! The Mindset" (43:00 to 44:30): gate walls are brown, buildings hot pink and outer walls green, and they keep their colours while the picture
 shakes. Brightness is not fitted, so dark colours come out lighter than in the video, and other TVs may show other hues.
 
+## Tool-assisted play (TAS)
+
+The Mac, Windows and Linux player can record your input, go back and try again, and replay a run exactly. Press T to turn these keys on and off.
+They take the place of the cheats 1, 2 and 3; hold the stick, or press Space and so on, while you step.
+
+| Key | Does |
+|---|---|
+| R | restart the disk with a new recording |
+| . | stop and run one field (1/60 second); hold it to go on |
+| / | run to the next picture (the game draws one about every six fields) |
+| Tab | stop or run |
+| - and = | speed, 10% to 400% |
+| 0 to 9 | choose one of ten save states |
+| V, L | save the state, load it and stop there |
+| U | watch the movie from the start |
+| J | while watching: stop there and record on |
+| K | save the movie; to open one, drop it on the window or press O |
+
+Recording is always on, from the moment the disk starts, so you can also press T in the middle of a game and save it with K. A recording made with these
+keys on and not saved goes into the player's settings folder as `unsaved-DATE.vtas`.
+
+    build/player --replay vyper.img run.vtas     # no window: is it exact, when was each sector reached, and the final score
+
+A movie is a text file with only the input in it, so you can share it. It needs the same disk image. Loading a state counts as a re-record, and a movie
+made with cheats says so. The file holds sums of the game's memory, so a replay that goes out of step is noticed. Save states contain the game, so
+they are never written to a file and are gone when you close the player.
+
+The player's timing is an estimate of the real machine's, so do not expect a movie to work on a real Mindset. The DOS and Amiga versions keep other time,
+and the browser version has no movies yet.
+
 ## Where things are
 
 | Path | What |
