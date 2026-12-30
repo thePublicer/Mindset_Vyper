@@ -164,6 +164,8 @@ A movie is a text file with only the input in it, so you can share it. It needs 
 made with cheats says so. The file holds sums of the game's memory, so a replay that goes out of step is noticed. Save states contain the game, so
 they are never written to a file and are gone when you close the player.
 
+How all this works, and what is in a movie file, is explained in [docs/tas.md](docs/tas.md).
+
 The player's timing is an estimate of the real machine's, so do not expect a movie to work on a real Mindset. The DOS and Amiga versions keep other time.
 The other players take each other's movies: they all share `port/tas.h`. `port/test/webcheck.js` compares the browser version with the desktop player.
 
