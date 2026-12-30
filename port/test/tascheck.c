@@ -22,9 +22,13 @@ int main(int n,char**v){static u8 d[DISK_SIZE],a[MACHINE_SIZE],b[MACHINE_SIZE];F
   NEED("state loads while playing",slot_load(0)==1&&T.pos==N/2);int same=1,q=0;for(int i=0;i<200;i++){tas_field();same&=!memcmp(snd+q,abuf,an*4);q+=an;an=0;}NEED("the same sound after it",same&&q==k);
   while(tas_field())an=0;machine_save(b);NEED("and the same end",!memcmp(a,b,MACHINE_SIZE)&&!T.wrong);
   /* a changed movie must be noticed */
-  tas_watch(d);mv.stick[N/2]^=63;for(int i=N/2;i<N/2+30&&i<N;i++)mv.stick[i]=mv.stick[N/2];while(tas_field())an=0;machine_save(b);
-  /* the stick does nothing at some moments; then the end is the same */
-  int differs=memcmp(a,b,0xB8000)!=0;printf("      (the change %s)\n",differs?"made a difference":"made no difference to the game");NEED("a changed movie is noticed",differs?T.wrong>N/2:!T.wrong);
+  u32 end=machine_sum();tas_watch(d);mv.stick[N/2]^=63;for(int i=N/2;i<N/2+30&&i<N;i++)mv.stick[i]=mv.stick[N/2];while(tas_field())an=0;
+  /* the stick does nothing at some moments; then the end is the same.  Memory alone does not tell: the clock or a register may differ */
+  int differs=machine_sum()!=end;printf("      (the change %s)\n",differs?"made a difference":"left the end as it was");NEED("a changed movie is noticed",!differs||T.wrong>N/2);
+  /* a movie without its checks, or without the later ones, recorded on in the middle: only its end can be checked, and that must be right */
+  for(int keep=0;keep<2;keep++){char*c=strdup(t),*p=strstr(c,"\ncheck ");if(p&&keep)p=strstr(p+1,"\ncheck ");if(p)p[1]=0;e=movie_open(c,d);free(c);NEED(keep?"a movie with only its first check opens":"a movie without checks opens",!e);if(e)continue;
+    while(T.pos<N/2)tas_field(),an=0;tas_take_over();for(int i=0;i<2*TAS_EVERY+50;i++){joy=rnd(64);tas_field();an=0;}machine_save(a);c=movie_text();
+    e=movie_open(c,d);while(!e&&tas_field())an=0;machine_save(b);NEED("recorded on, it replays exactly",!e&&mv.sealed&&!T.wrong&&!memcmp(a,b,MACHINE_SIZE));free(c);}
   /* damaged files */
   int refused=0,tries=300;for(int i=0;i<tries;i++){char*c=strdup(t);int l=strlen(c);for(int j=0;j<3;j++)c[rnd(l)]=rnd(255)+1;if(rnd(2))c[rnd(l)]=0;if(movie_open(c,d))refused++;free(c);}printf("ok    %d of %d damaged files refused, no crash\n",refused,tries);
   d[DISK_SIZE-1]^=1;NEED("another disk is refused",movie_open(t,d)!=0);

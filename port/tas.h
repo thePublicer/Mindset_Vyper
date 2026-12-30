@@ -9,7 +9,7 @@
  * to notice a replay that is out of step.  Take them out after changing a movie by hand. */
 #define TAS_TIMING 1               /* raise this when a change to the machine makes old movies run differently */
 #define TAS_MAX (60*60*60*100)     /* a hundred hours */
-#define TAS_EVERY 600              /* fields between checks */
+#define TAS_EVERY 600              /* fields between checks; a movie that lost some gets no later ones when you record on, only the one at the end */
 enum{TAS_REC,TAS_PLAY};
 enum{EV_KEY,EV_CHEATS,EV_GATE,EV_SECTOR};
 typedef struct{int at,kind,val;}TasEvent;
@@ -82,7 +82,7 @@ static int tas_field(void){
     for(;T.evpos<mv.ne&&mv.ev[T.evpos].at<=T.pos;T.evpos++){int x=mv.ev[T.evpos].val;switch(mv.ev[T.evpos].kind){
       case EV_KEY:if(nk<60)keys[nk++]=x;break;case EV_CHEATS:cheats=x;break;case EV_GATE:want_gate=1;break;case EV_SECTOR:want_sector=x;}}}
   run_field();T.pos++;
-  if(T.pos%TAS_EVERY==0){int i=T.pos/TAS_EVERY-1;if(T.mode==TAS_REC)movie_check(&mv,machine_sum());else if(i<mv.nc&&!T.wrong&&mv.check[i]!=machine_sum())T.wrong=T.pos;}
+  if(T.pos%TAS_EVERY==0){int i=T.pos/TAS_EVERY-1;if(T.mode==TAS_REC){if(mv.nc==i)movie_check(&mv,machine_sum());}else if(i<mv.nc&&!T.wrong&&mv.check[i]!=machine_sum())T.wrong=T.pos;}
   if(T.mode==TAS_PLAY&&T.pos==mv.n&&mv.sealed&&!T.wrong&&mv.end!=machine_sum())T.wrong=T.pos;
   tas_remember();return 1;}
 
