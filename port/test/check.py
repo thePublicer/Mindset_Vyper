@@ -36,6 +36,9 @@ if shutil.which("ffmpeg") and shutil.which("ffprobe"):                         #
     need("nothing left over", not [f for f in os.listdir(d) if f.startswith("test.mp4.")])
 elif os.environ.get("VYPER_NEED_FFMPEG"): need("ffmpeg is here to test the video", False)
 else: print("      (no ffmpeg here, so no video is tested)")
+h = subprocess.run([player, "--help"], stdout=subprocess.PIPE, timeout=20)
+need("help", h.returncode == 0 and all(w in h.stdout.decode() for w in ("--replay", "--video", "--help", "ffmpeg")))
+need("an unknown option is refused", subprocess.run([player, "--nonsense"], stderr=subprocess.DEVNULL, timeout=20).returncode == 1)
 need("tone %.1f Hz, level %.0f" % (hz, rms), abs(hz - 441.7) < 2 and abs(rms - 3239) < 65)
 if "--window" in sys.argv:
     bmp = os.path.join(d, "window.bmp"); run("--selftest", disk, "4", bmp)

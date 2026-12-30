@@ -32,5 +32,7 @@ Drop a .vtas movie on the window to watch it. Movies hold only your input.
 The screen flashes when you are hit, as in the original.
 On Windows, pressing Shift five times can bring up Sticky Keys; use X for the throttle instead.
 
+VyperPlayer --help lists the commands you can type in a terminal.
+
 Source code and licence (GPL v2): https://github.com/thePublicer/Mindset_Vyper
 Uses SDL 3 (zlib licence): https://libsdl.org
