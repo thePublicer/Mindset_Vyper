@@ -26,6 +26,7 @@ Tool-assisted play: T turns these keys on and off.
         R new recording, U watch it, J record on from here, K save the movie
         . one field, / one picture, Tab stop or run, - and = speed
         0-9 choose a save state, V save it, L load it
+        E make an MP4 video of the movie (needs the free program ffmpeg: ffmpeg.org)
 Drop a .vtas movie on the window to watch it. Movies hold only your input.
 
 The screen flashes when you are hit, as in the original.

@@ -154,11 +154,17 @@ They take the place of the cheats 1, 2 and 3; hold the stick, or press Space and
 | U | watch the movie from the start |
 | J | while watching: stop there and record on |
 | K | save the movie; to open one, drop it on the window or press O (browser: *Open movie*) |
+| E | make an MP4 video of the movie (not in the browser) |
 
 Recording is always on, from the moment the disk starts, so you can also press T in the middle of a game and save it with K. A recording made with these
 keys on and not saved goes into the player's settings folder as `unsaved-DATE.vtas`. The browser keeps only the last one, and shows a button to open it.
 
     build/player --replay vyper.img run.vtas     # no window: is it exact, when was each sector reached, and the final score
+
+    build/player --video vyper.img run.vtas run.mp4     # an MP4 of the run, 60 pictures a second with sound
+
+Making a video needs the free program [ffmpeg](https://ffmpeg.org) (on a Mac: `brew install ffmpeg`). It takes a few minutes for a whole game. A video shows
+the game's own pictures and sound, unlike a movie, so think about that before you publish one.
 
 A movie is a text file with only the input in it, so you can share it. It needs the same disk image. Loading a state counts as a re-record, and a movie
 made with cheats says so. The file holds sums of the game's memory, so a replay that goes out of step is noticed. Save states contain the game, so

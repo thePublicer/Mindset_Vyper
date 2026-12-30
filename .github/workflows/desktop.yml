@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  VYPER_NEED_FFMPEG: 1   # the tests must not skip the video
 jobs:
   build:
     strategy:
@@ -22,7 +24,7 @@ jobs:
       - name: Install what SDL needs to support each Linux desktop
         if: runner.os == 'Linux'
         run: >
-          sudo apt-get update && sudo apt-get install -y xvfb build-essential pkg-config
+          sudo apt-get update && sudo apt-get install -y xvfb ffmpeg build-essential pkg-config
           libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev
           libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev
           libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev libwayland-dev libdecor-0-dev
@@ -33,6 +35,9 @@ jobs:
         if: runner.os == 'Linux'
         env: {SDL_AUDIO_DRIVER: dummy}
         run: xvfb-run -a ctest --test-dir build/desktop --output-on-failure --verbose
+      - name: ffmpeg for the video test (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
       - name: Test (Windows)
         if: runner.os == 'Windows'
         env: {SDL_AUDIO_DRIVER: dummy}

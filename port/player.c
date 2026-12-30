@@ -4,14 +4,16 @@
  *                                                              cheats=1|2|4 gate sector=1-9 poke=SEG:OFS=VAL
  *                                                              also writes outdir/test.vtas, a movie of the run (not after poke)
  *   Vyper --replay vyper.img movie.vtas                         no window, full speed: is the movie exact, and what happens in it
+ *   Vyper --video vyper.img movie.vtas out.mp4 [tv|composite|monitor]   make a video of the movie (needs ffmpeg)
  *   Vyper --selftest vyper.img seconds out.bmp ["second:key ..."]   real window and sound, then report and quit; keys by SDL name,
- *                                                              or a movie file to drop on the window */
+ *                                                              or a movie file to drop on the window, or an mp4 file to make */
 #define _USE_MATH_DEFINES
 #define _CRT_SECURE_NO_WARNINGS
 #include "machine.h"
 #include "tas.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include "video.h"
 /* ---- test mode ---- */
 static int test(int n,char**v){size_t len;u8*d=SDL_LoadFile(v[2],&len);if(!d||len!=DISK_SIZE||n<5){fprintf(stderr,"bad arguments or disk\n");return 1;}
   tas_record(d);int poked=0;outdir=v[4];const char*sc=n>5?v[5]:"";int secs=atoi(v[3]);char p[600];snprintf(p,sizeof p,"%s/test.wav",outdir);
@@ -42,6 +44,16 @@ static int replay(int n,char**v){size_t l,m;u8*d=n>3?SDL_LoadFile(v[2],&l):0;cha
   printf("%9s  end: %s\n%d fields, %d re-records, cheats: %s\n",clock_text(T.pos),game_text(),mv.n,T.again,movie_cheats(&mv)?"yes":"no");
   if(T.wrong){printf("OUT OF STEP by %s\n",clock_text(T.wrong));return 1;}
   if(!mv.nc&&!mv.sealed)printf("The movie has no checks, so this cannot say whether it is exact.\n");else printf("exact: %08x\n",machine_sum());return 0;}
+
+static int make_video(int n,char**v){size_t l,m;u8*d=n>4?SDL_LoadFile(v[2],&l):0;char*t=n>4?SDL_LoadFile(v[3],&m):0;static const char*L[]={"tv","composite","monitor"};SDL_PathInfo f;
+  if(!d||l!=DISK_SIZE||!t){fprintf(stderr,"bad arguments, disk or movie\n");return 1;}
+  if(n>5){look=-1;for(int i=0;i<LOOKS;i++)if(!strcmp(v[5],L[i]))look=i;if(look<0){fprintf(stderr,"the picture is tv, composite or monitor\n");return 1;}}
+  if(SDL_GetPathInfo(v[4],&f)){fprintf(stderr,"%s is there already\n",v[4]);return 1;}
+  const char*e=is_movie(t,m)?movie_open(t,d):"That is not a movie.";if(e){fprintf(stderr,"%s\n",e);return 1;}
+  if(!video_start(v[4],d)){fprintf(stderr,"%s\n",video_why);return 1;}
+  int r,p=0;while(!(r=video_step()))if(video_percent()>=p+10){p=video_percent();printf("%d%%\n",p);fflush(stdout);}
+  if(r<0){fprintf(stderr,"%s\n",video_why);return 1;}
+  printf("%s: %s, %d pictures\n",v[4],clock_text(mv.n),mv.n);if(V.was_wrong)printf("note: the movie went OUT OF STEP by %s\n",clock_text(V.was_wrong));return 0;}
 
 /* ---- finding the disk ---- */
 static u8 disk[DISK_SIZE]; static int have_disk; static char prefs[1024],why[256],folder[900];
@@ -77,6 +89,8 @@ static void press(u16 k){if(nk<60)keys[nk++]=k;}
 static int cur_slot=1,steps,step_picture,save_len; static SDL_AtomicInt save_result;
 static void SDLCALL save_to(void*u,const char*const*l,int f){(void)f;char*t=u;if(l&&*l){char p[1100];SDL_snprintf(p,sizeof p,"%s%s",*l,strlen(*l)>5&&!strcmp(*l+strlen(*l)-5,".vtas")?"":".vtas");
     SDL_SetAtomicInt(&save_result,SDL_SaveFile(p,t,strlen(t))?1:2);}free(t);}
+static SDL_AtomicInt video_picked; static char video_out[1100];
+static void SDLCALL video_to(void*u,const char*const*l,int f){(void)u;(void)f;if(l&&*l){size_t k=strlen(*l);SDL_snprintf(video_out,sizeof video_out,"%s%s",*l,k>4&&!strcmp(*l+k-4,".mp4")?"":".mp4");SDL_SetAtomicInt(&video_picked,1);}}
 /* 0: not one of them; 1: done; 2: done, now wait; 3: done, now run */
 static int tas_key(SDL_Scancode sc,SDL_Window*win){
   if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_0){cur_slot=(sc-SDL_SCANCODE_1+1)%10;say("State %d%s",cur_slot,slot[cur_slot].m?"":" (empty)");return 1;}
@@ -89,6 +103,7 @@ static int tas_key(SDL_Scancode sc,SDL_Window*win){
   case SDL_SCANCODE_U:tas_watch(disk);say("Movie from the start");return 3;
   case SDL_SCANCODE_J:if(T.mode==TAS_REC){say("Already recording");return 1;}tas_take_over();tas_used=dirty=1;say("Recording on from %s",clock_text(T.pos));return 2;
   case SDL_SCANCODE_K:{if(!mv.n)return 1;static const SDL_DialogFileFilter F[]={{"Vyper movie","vtas"}};save_len=mv.n;SDL_ShowSaveFileDialog(save_to,movie_text(),win,F,1,"vyper.vtas");return 2;}
+  case SDL_SCANCODE_E:{if(!mv.n)return 1;static const SDL_DialogFileFilter F[]={{"MP4 video","mp4"}};SDL_ShowSaveFileDialog(video_to,0,win,F,1,"vyper.mp4");return 2;}
   default:break;}
   if(T.mode==TAS_PLAY){bool in=sc==SDL_SCANCODE_G||sc==SDL_SCANCODE_N||sc==SDL_SCANCODE_B;for(size_t i=0;i<SDL_arraysize(KEY);i++)in|=KEY[i].sc==sc;if(in){say("A movie is playing; J takes over");return 1;}}
   return 0;}
@@ -103,6 +118,7 @@ static void tas_draw(SDL_Renderer*ren,int W,bool paused,double speed){char l[3][
 int main(int n,char**v){
   if(n>1&&!strcmp(v[1],"--test"))return test(n,v);
   if(n>1&&!strcmp(v[1],"--replay"))return replay(n,v);
+  if(n>1&&!strcmp(v[1],"--video"))return make_video(n,v);
   int self=n>4&&!strcmp(v[1],"--selftest");double self_end=self?atof(v[3]):0;const char*self_out=self?v[4]:0,*self_keys=n>5?v[5]:"";bool n_keys=*self_keys;long starved=0,queued=0,loops=0;if(self){v[1]=v[2];n=2;}
   SDL_SetAppMetadata("Vyper Player","1.0","io.github.thepublicer.vyperplayer");
   if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
@@ -120,7 +136,8 @@ int main(int n,char**v){
   if(au){static float quiet[RATE/25];SDL_PutAudioStreamData(au,quiet,sizeof quiet);}
   SDL_Gamepad*pad=0;bool run=true,paused=false,mute=false,stopped=false;double debt=0,speed=1;Uint64 last=SDL_GetTicksNS(),title_at=1;
   while(run){SDL_Event e;
-    while(SDL_PollEvent(&e))switch(e.type){
+    if(SDL_GetAtomicInt(&video_picked)){SDL_SetAtomicInt(&video_picked,0);paused=true;if(au)SDL_ClearAudioStream(au);if(!video_start(video_out,disk))say("%s",video_why);}
+    while(SDL_PollEvent(&e))if(V.on&&e.type!=SDL_EVENT_QUIT){if(e.type==SDL_EVENT_KEY_DOWN&&e.key.scancode==SDL_SCANCODE_ESCAPE){video_end(0);say("No video made");}}else switch(e.type){
       case SDL_EVENT_QUIT:run=false;break;
       case SDL_EVENT_DROP_FILE:if(load(e.drop.data))tas_record(disk);else if(tas)paused=false;title_at=1;break;
       case SDL_EVENT_GAMEPAD_ADDED:if(!pad)pad=SDL_OpenGamepad(e.gdevice.which);break;
@@ -158,9 +175,11 @@ int main(int n,char**v){
         break;}}
     {int r=SDL_GetAtomicInt(&save_result);if(r){SDL_SetAtomicInt(&save_result,0);if(r==1&&save_len==mv.n)dirty=0;say(r==1?"Movie saved":"The movie could not be saved");}}
     if(SDL_GetAtomicInt(&picked)){SDL_SetAtomicInt(&picked,0);if(load(pick))tas_record(disk);else if(tas)paused=false;last=SDL_GetTicksNS();title_at=1;}
-    const bool*k=SDL_GetKeyboardState(0);joy=0x3f;
-    if(!(SDL_GetModState()&SDL_KMOD_GUI))for(size_t i=0;i<SDL_arraysize(JOY);i++)if(k[JOY[i].sc])joy&=~(1<<JOY[i].bit);
-    if(pad){int x=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTX),y=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTY);
+    if(V.on){int r=0;Uint64 t=SDL_GetTicks();while(!r&&SDL_GetTicks()-t<30)r=video_step();
+      if(!r)say("Making the video: %d%%  (Esc stops)",video_percent());else if(r<0)say("%s",video_why);else say(V.was_wrong?"Video ready, but the movie was out of step":"Video ready");if(r)note_until+=3000;}
+    const bool*k=SDL_GetKeyboardState(0);if(!V.on)joy=0x3f;
+    if(!V.on&&!(SDL_GetModState()&SDL_KMOD_GUI))for(size_t i=0;i<SDL_arraysize(JOY);i++)if(k[JOY[i].sc])joy&=~(1<<JOY[i].bit);
+    if(pad&&!V.on){int x=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTX),y=SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTY);
 #define B(b) SDL_GetGamepadButton(pad,SDL_GAMEPAD_BUTTON_##b)
       if(y<-12000||B(DPAD_UP))joy&=~1;if(y>12000||B(DPAD_DOWN))joy&=~2;if(x<-12000||B(DPAD_LEFT))joy&=~4;if(x>12000||B(DPAD_RIGHT))joy&=~8;
       if(B(SOUTH))joy&=~16;if(B(EAST)||B(RIGHT_SHOULDER)||SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>12000)joy&=~32;}
@@ -171,10 +190,10 @@ int main(int n,char**v){
       if(au&&an){if(mute)memset(abuf,0,an*sizeof*abuf);if(SDL_GetAudioStreamQueued(au)<(int)(RATE/10*sizeof(float)))SDL_PutAudioStreamData(au,abuf,an*sizeof*abuf);}an=0;
       if(self&&au&&fields>30){int q=SDL_GetAudioStreamQueued(au);starved+=q==0;queued+=q;loops++;}}
     /* one field, or as many as it takes to the next picture */
-    if(have_disk&&tas&&paused)for(;steps>0;steps--){long f=flips;int g=0;do{dirty|=T.mode==TAS_REC;if(!tas_field()){steps=0;break;}}while(step_picture&&flips==f&&++g<60);}
+    if(have_disk&&tas&&paused&&!V.on)for(;steps>0;steps--){long f=flips;int g=0;do{dirty|=T.mode==TAS_REC;if(!tas_field()){steps=0;break;}}while(step_picture&&flips==f&&++g<60);}
     steps=0;if(paused)an=0;
     if(self)while(*self_keys){static char w[300];char*r;int i=0;double t=strtod(self_keys,&r);if(*r!=':'||SDL_GetTicks()<t*1000)break;r++;while(*r&&*r!=' '){if(i<299)w[i++]=*r;r++;}w[i]=0;while(*r==' ')r++;self_keys=r;
-      SDL_Event x={0};if(strstr(w,".vtas")){x.type=SDL_EVENT_DROP_FILE;x.drop.data=w;SDL_PushEvent(&x);break;}
+      SDL_Event x={0};if(strstr(w,".vtas")){x.type=SDL_EVENT_DROP_FILE;x.drop.data=w;SDL_PushEvent(&x);break;}if(strstr(w,".mp4")){SDL_strlcpy(video_out,w,sizeof video_out);SDL_SetAtomicInt(&video_picked,1);break;}
       for(char*q=w;*q;q++)if(*q=='_')*q=' ';x.type=SDL_EVENT_KEY_DOWN;x.key.scancode=SDL_GetScancodeFromName(w);x.key.down=true;SDL_PushEvent(&x);}
     if(self){static int s1;if(!s1&&!n_keys&&fields>60*6){s1=1;press(0x1c0d);}if(n_keys?SDL_GetTicks()>=self_end*1000:fields>=self_end*60){SDL_Surface*f=SDL_RenderReadPixels(ren,0);SDL_SaveBMP(f,self_out);
       printf("fields %ld in %.2f s, pictures %ld, in game %d, audio %s: queue average %.0f ms, empty %ld of %ld\n",fields,SDL_GetTicks()/1000.,flips,in_game(),au?SDL_GetCurrentAudioDriver():"none",loops?queued*1000./loops/4/RATE:0,starved,loops);run=false;}}
@@ -188,10 +207,11 @@ int main(int n,char**v){
       if(paused&&!tas){SDL_SetRenderDrawBlendMode(ren,SDL_BLENDMODE_BLEND);SDL_SetRenderDrawColor(ren,0,0,0,120);SDL_RenderFillRect(ren,0);}
       if(SDL_GetTicks()<note_until){float z=SDL_max(1,(int)(W/480)),tw=strlen(note)*8+12,ny=tas?H/z-28:8;SDL_SetRenderScale(ren,z,z);SDL_FRect q={8,ny,tw,20};
         SDL_SetRenderDrawColor(ren,0,0,0,255);SDL_RenderFillRect(ren,&q);SDL_SetRenderDrawColor(ren,255,255,255,255);SDL_RenderDebugText(ren,14,ny+6,note);SDL_SetRenderScale(ren,1,1);}
-      if(tas)tas_draw(ren,W,paused,speed);
+      if(tas&&!V.on)tas_draw(ren,W,paused,speed);
     }else{float z=SDL_max(1,W/480);SDL_SetRenderScale(ren,z,z);SDL_SetRenderDrawColor(ren,255,255,255,255);
       SDL_RenderDebugText(ren,40,60,"VYPER PLAYER");SDL_RenderDebugText(ren,40,84,"Drop your vyper.img on this window,");SDL_RenderDebugText(ren,40,98,"or press Return to choose it.");
       char t[256];SDL_strlcpy(t,why,sizeof t);char*s=t;for(int y=126;s&&*s;y+=14){char*q=strchr(s,'\n');if(q)*q++=0;SDL_RenderDebugText(ren,40,y,s);s=q;}SDL_SetRenderScale(ren,1,1);}
     SDL_RenderPresent(ren);
   }
+  if(V.on)video_end(0);
   keep_movie();SDL_Quit();return 0;}
