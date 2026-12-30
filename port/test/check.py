@@ -34,6 +34,7 @@ if shutil.which("ffmpeg") and shutil.which("ffprobe"):                         #
     pcm = pcm[48000:4 * 48000]; level = math.sqrt(sum(x * x for x in pcm) / len(pcm)); need("its level %.0f" % level, abs(level - rms) < rms * .05)
     need("a video that is there is kept", subprocess.run([player, "--video", disk, movie, mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 1)
     need("nothing left over", not [f for f in os.listdir(d) if f.startswith("test.mp4.")])
+elif os.environ.get("VYPER_NEED_FFMPEG"): need("ffmpeg is here to test the video", False)
 else: print("      (no ffmpeg here, so no video is tested)")
 need("tone %.1f Hz, level %.0f" % (hz, rms), abs(hz - 441.7) < 2 and abs(rms - 3239) < 65)
 if "--window" in sys.argv:

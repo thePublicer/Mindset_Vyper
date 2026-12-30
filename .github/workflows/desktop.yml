@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  VYPER_NEED_FFMPEG: 1   # the tests must not skip the video
 jobs:
   build:
     strategy:
@@ -33,6 +35,9 @@ jobs:
         if: runner.os == 'Linux'
         env: {SDL_AUDIO_DRIVER: dummy}
         run: xvfb-run -a ctest --test-dir build/desktop --output-on-failure --verbose
+      - name: ffmpeg for the video test (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
       - name: Test (Windows)
         if: runner.os == 'Windows'
         env: {SDL_AUDIO_DRIVER: dummy}
