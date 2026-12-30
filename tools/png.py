@@ -32,6 +32,13 @@ def write(path, w, h, rows, pal, scale=1, trans=None):
     open(path, "wb").write(out)
 
 
+def write_rgb(path, w, rows, tall=1):
+    """rows: bytes of r, g, b; each row is written `tall` times."""
+    ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    raw = b"".join((b"\0" + r) * tall for r in rows)
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, len(rows) * tall, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw, 9)) + ch(b"IEND", b""))
+
+
 def unpack(data, ofs, stride, w, h, bpp):
     n = 8 // bpp; m = (1 << bpp) - 1
     return [[data[ofs + y * stride + x // n] >> (8 - bpp - (x % n) * bpp) & m

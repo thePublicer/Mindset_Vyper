@@ -146,7 +146,7 @@ shakes. Brightness is not fitted, so dark colours come out lighter than in the v
 | `src/game.s`, `src/game_data.inc` | the game: about 12,250 instructions, and its data |
 | `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
 | `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
-| `assets/screens` | pictures made by running the disk in `tools/vyrun.c` |
+| `assets/screens` | pictures made by running the disk in `tools/vyrun.c`, in the players' three looks: TV, composite TV and monitor |
 | `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor, `dos/` the DOS version, `amiga/` the Amiga 500 version |
 | `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
 
@@ -207,7 +207,8 @@ laser/missile, P the crosshair, Return the scanner view, Esc restarts. A key wit
 
 - **Enemy sprites** are stored with every byte pair swapped and put right at start-up, so a plain graphics viewer shows them garbled.
 - **Missile, fuel gauge and laser images** are blank on the disk. The game draws them at start-up, so they are not in `assets/`.
-- **Colours**: each colour has one value for an RGB monitor and one for a TV. `assets/` uses the TV values, plus a monitor version of the title.
+- **Colours**: each colour has one value for an RGB monitor and one for a TV. `assets/` uses the TV values. The title and the screens also come
+  as composite TV and monitor pictures, made by the players' own code (`tools/render.c`).
 - **Music**: 12 patterns of 3 voices, written out as notes in `assets/audio/theme_score.txt`.
 - **Sound effects**: 23, as short programs for the sound chip. The WAV names describe what triggers each one.
 - **Leftovers**: the boot sector contains the unused text `SHIT!$VYPER RULES!$`. Track 35 holds a rectangle table that nothing loads (`src/unused_track35.bin`).

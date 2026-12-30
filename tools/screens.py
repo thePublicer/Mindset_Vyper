@@ -1,7 +1,7 @@
 """Run the disk in tools/vyrun.c and save screenshots to assets/screens/ (sector number is poked to visit each one)."""
 import glob, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import unpack, raw2png
+import render, unpack, raw2png
 R = unpack.ROOT; B = os.path.join(R, "build/run"); O = os.path.join(R, "assets/screens")
 os.makedirs(B, exist_ok=True); os.makedirs(O, exist_ok=True)
 subprocess.run(["cc", "-O2", "-w", "-o", R + "/build/vyrun", R + "/tools/vyrun.c"], check=True)
@@ -14,5 +14,7 @@ for k in range(9):
 fuel = start + [P(f, "54fe", 2400) for f in range(1300, 3000, 20)]
 run(1600, fuel + [P(1330, "5502", 0xFFFF)] + ["%d:shot=g%04d" % (f, f) for f in range(1340, 1600, 50)])
 run(2400, fuel + ["1400:go=2608"] + ["%d:shot=h%04d" % (f, f) for f in range(1420, 2400, 160)])
-S = lambda n, g, c=3: raw2png.sheet(sorted(glob.glob(B + "/" + g)), os.path.join(O, n), c)
-S("sectors_0_to_8.png", "s*.raw"); S("exit_gate.png", "g*.raw"); S("tunnel.png", "h*.raw")
+def S(n, g):
+    f = sorted(glob.glob(B + "/" + g)); raw2png.sheet(f, os.path.join(O, n + ".png"))
+    for look in ("composite", "monitor"): render.sheet(f, os.path.join(O, "%s_%s.png" % (n, look)), look, 4)     # as in the players; 4: the border
+S("sectors_0_to_8", "s*.raw"); S("exit_gate", "g*.raw"); S("tunnel", "h*.raw")

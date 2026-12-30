@@ -1,12 +1,12 @@
 """Extract Vyper's graphics, sounds and text from vyper.img into assets/.
 
-Graphics are exact pixels from the disk.  Sounds are a synthesis of the documented behaviour of the
-Mindset sound processor (there is no recording on the disk): good for recognising them, not a reference."""
+Graphics are exact pixels from the disk.  Sounds are made by the players' own model of the Mindset sound processor
+(there is no recording on the disk), so they sound as they do in the players."""
 import math, os, struct, subprocess, sys, wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import png, unpack
+import png, render, unpack
 ROOT = unpack.ROOT; A = os.path.join(ROOT, "assets")
-img = open(os.path.join(ROOT, "vyper.img"), "rb").read()
+DISK = os.path.join(ROOT, "vyper.img"); img = open(DISK, "rb").read()
 M = unpack.modules(img); G = bytearray(M["game"]); T = M["title"]
 DS, XS = 0x9180, 0x17E30
 # the enemy sprites are stored byte-swapped; the game swaps them at start-up (code 3B0D)
@@ -65,116 +65,35 @@ def graphics():
     # title picture
     d = M["picture"]; o = bytearray(); i = 0x80
     while len(o) < 32000: o += bytes([d[i]]) * d[i+1]; i += 2
-    pal = w16(d, 2, 16); rows = png.unpack(o, 0, 160, 320, 200, 4)
-    png.write(s0("title_tv.png"), 320, 200, rows, [png.rgb(c) for c in pal], 2)
-    png.write(s0("title_rgbi.png"), 320, 200, rows, [png.rgbi(c) for c in pal], 2)
+    o[31999] = 0          # the game stops one byte (two dots) before the end
+    pal = w16(T, 0x852, 17); rows = png.unpack(o, 0, 160, 320, 200, 4)          # title_palette: 16 colours and the border
+    png.write(s0("title_tv.png"), 320, 200, rows, [png.rgb(c) for c in pal[:16]], 2)
+    png.write(s0("title_rgbi.png"), 320, 200, rows, [png.rgbi(c) for c in pal[:16]], 2)
+    b = os.path.join(ROOT, "build", "title.raw")
+    with open(b, "wb") as f: f.write(bytes(sum(rows, [])) + struct.pack("<17H", *pal))
+    render.sheet([b], s0("title_composite.png"), "composite", 0, 1)
 
 # ---------------------------------------------------------------- sound
-RATE = 24000
-SINE = [math.sin(2 * math.pi * i / 256) for i in range(256)]
-def lowpass(x):
-    """6th-order Butterworth at 3.58 kHz, the machine's output filter"""
-    w = 2 * math.pi * 3580 / RATE; c = math.cos(w)
-    for q in (0.5176, 0.7071, 1.9319):
-        al = math.sin(w) / (2 * q); a0 = 1 + al; b0 = (1 - c) / 2 / a0; b1 = 2 * b0; a1 = -2 * c / a0; a2 = (1 - al) / a0
-        x1 = x2 = y1 = y2 = 0.0; o = []
-        for v in x:
-            y = b0 * v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2; x2, x1, y2, y1 = x1, v, y1, y; o.append(y)
-        x = o
-    return x
-class CSP:
-    """Sound modes 1 (4 voices) and 2 (3 voices + noise + sine masks); the same model as port/csp.h, which explains it"""
-    GROUP = [0,1,2,4,6,8,10,11,12,13,14,16,18,20,22,24,26]
-    WAVE = [int(128 + 127.4 * x) for x in SINE]
-    ORDER = {1: ((0,15),(2,14),(3,15),(1,15)), 2: ((0,22),(1,16),(2,41))}    # voice, cycles it is held; the last one also through the slow job
-    OFTEN = (79,67,110,69,121,111,134,114)
-    def __init__(s, mode):
-        s.mode = mode; s.r = [0]*26; s.r[20] = s.r[21] = 255; s.f = [0]*4; s.v = [0]*4; s.ph = [0]*4
-        s.env = s.go = s.hiss = s.job = s.vol = 0; s.rnd = 0x12345678; s.left = 800000 / RATE; s.acc = 0.0; s.due = 0.0
-    def write(s, mask, regs):
-        for b in range(16):
-            if mask >> b & 1:
-                s.r[s.GROUP[b]:s.GROUP[b+1]] = regs[s.GROUP[b]:s.GROUP[b+1]]
-                if b == 0: s.go = regs[0]
-                if 2 <= b <= 5 and (b < 5 or s.mode == 1): s.f[b-2] = regs[2*b-2] | regs[2*b-1] << 8
-                if 6 <= b <= 9: s.v[b-6] = regs[b+4]
-    def slow(s, j):
-        """one of the 32 slow jobs; returns its length in cycles"""
-        r = s.r
-        if j == 0 or j > 20: return 7 if j == 21 else 6
-        if j < 9:
-            k = j - 1 >> 1; on = s.env >> 2*k
-            if j & 1:
-                if not on & 1: return 6
-                v = s.v[k] + r[14+2*k]
-                if v > 255: s.env ^= 3 << 2*k; return 18
-                s.v[k] = v; return 13
-            if not on & 2: return 6
-            v = s.v[k] - r[15+2*k] - 1
-            if v < 0: s.env &= ~(2 << 2*k); return 19
-            s.v[k] = v; return 14
-        if j < 13:
-            k = j - 9
-            if not r[1] >> k & 1: return 6
-            r[15+2*k] = r[15+2*k] + r[14+2*k] & 255; s.v[k] = s.WAVE[r[15+2*k]] >> 1; return 16
-        if j < 15:
-            k = j - 13
-            if not r[1] >> 4+k & 1: return 6
-            r[23+2*k] = r[23+2*k] + r[22+2*k] & 255; s.f[k] = s.f[k] & 0xFF00 | s.WAVE[r[23+2*k]]; return 15
-        if j < 17:
-            k = j - 15
-            if not r[1] >> 6+k & 1: return 6
-            s.f[k] = s.f[k] + (r[22+2*k] | r[23+2*k] << 8) & 0xFFFF; return 17
-        k = j - 17
-        if not s.go >> 2*k & 1: return 6
-        s.go &= ~(1 << 2*k); s.env = (s.env | 1 << 2*k) & ~(2 << 2*k); return 17
-    def hold(s, x, n, o):
-        while n >= s.left: s.acc += x * s.left; o.append(s.acc * RATE / 800000 / 32768); n -= s.left; s.acc = 0.0; s.left = 800000 / RATE
-        s.acc += x * n; s.left -= n
-    def run(s, secs, o):
-        s.due += secs * RATE; end = len(o) + int(s.due); s.due -= int(s.due)
-        while len(o) < end:
-            s.job = s.job - 1 & 31
-            for k in range(4 if s.mode == 1 else 3):
-                f = s.f[k]
-                if s.mode == 2 and k < 2: f ^= (s.hiss & s.r[8+k]) << 8
-                s.ph[k] = s.ph[k] + f & 0xFFFF
-            order = s.ORDER[s.mode]
-            for k, n in order:
-                w = s.WAVE[s.ph[k] >> 8 & (s.r[20+k] if s.mode == 2 and k < 2 else 255)] - 128
-                s.hold(w * s.vol, 3, o); s.vol = s.v[k]
-                s.hold(w * s.vol, n + (s.slow(s.job) + 4 if k == order[-1][0] else 0), o)
-            if s.mode == 2:
-                s.hiss = 0
-                for i in range(8):
-                    s.rnd = s.rnd * 1664525 + 1013904223 & 0xFFFFFFFF; s.hiss |= (s.rnd >> 24 < s.OFTEN[i]) << i
+RATE = 48000
 def save(name, x):
-    m = sum(x) / len(x); x = lowpass([v - m for v in x]); pk = max(max(map(abs, x)), 1e-9); g = 29000 / pk
-    with wave.open(out("audio", name + ".wav"), "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
-        w.writeframes(b"".join(struct.pack("<h", max(-32767, min(32767, int(v * g)))) for v in x))
+    """as loud as in the players, so the effects keep their proper loudness beside each other"""
+    with wave.open(out("audio", name + ".wav"), "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(x)
 NAMES = "new_sector scanner_unfold fuel_out target_destroyed explosion weapon_hit enemy_shot_hum player_hit laser missile_launch " \
         "wall_crash climb_limit scrape enemy_killed_or_exploding target_already_hit scanner_open tunnel_shot tunnel_hit fuel_gauge scanner_toggle " \
         "enemy_hum engine opening_emblem".split()
 NOTE = lambda hz: "-" if hz < 20 else (lambda n: "C C# D D# E F F# G G# A A# B".split()[n % 12] + str(n // 12 - 1))(round(69 + 12 * math.log2(hz / 440)))
 def sound():
     # theme: 12 patterns x 3 voices x 8 {frequency count, ticks}; a tick is 0.154 s (timed delay loop)
-    TICK = .1542; ev = {}; lines = ["tick = about 0.154 s; note names from count/6.672 Hz; number = length in ticks", ""]
+    lines = ["tick = about 0.154 s; note names from count/6.672 Hz; number = length in ticks", ""]
     for p in range(12):
         lines.append("pattern %d" % (p + 1))
         for v in range(3):
             n = w16(T, 0x14C + 96*p + 32*v, 16); t = 0; l = []
             while t < 8:
-                f, d = n[2*t], max(n[2*t+1], 1); ev.setdefault(p*8 + t, []).append((v, f)); l.append("%s:%d" % (NOTE(f/6.672), d)); t += d
+                f, d = n[2*t], max(n[2*t+1], 1); l.append("%s:%d" % (NOTE(f/6.672), d)); t += d
             lines.append("  voice %d  %s" % (v + 1, " ".join(l)))
     open(out("audio", "theme_score.txt"), "w").write("\n".join(lines) + "\n")
-    c = CSP(1); o = []; regs = list(T[0x118:0x132]); c.write(0xFFFF, regs)
-    for t in range(96):
-        m = 0
-        for v, f in ev.get(t, []): regs[2+2*v] = f & 255; regs[3+2*v] = f >> 8; m |= 1 | 4 << v
-        if m: c.write(m, regs)
-        c.run(TICK, o)
-    save("theme", o)
+    save("theme", render.run("theme", DISK))
     # effects: run the game's own sound engine and play the register writes it makes, ten a second
     b = os.path.join(ROOT, "build/sfx"); os.makedirs(b, exist_ok=True); exe = os.path.join(ROOT, "build/vyrun")
     subprocess.run(["cc", "-O2", "-w", "-o", exe, os.path.join(ROOT, "tools/vyrun.c")], check=True)
@@ -183,9 +102,9 @@ def sound():
     for l in open(b + "/sfx.log"):
         q = l.split(); log.setdefault(int(q[0]), []).append((int(q[2], 16), [int(x, 16) for x in q[3:]]))
     for k, ws in sorted(log.items()):
-        c = CSP(2); o = []; hum = k in (7, 21, 22)          # these repeat for as long as they are requested
-        for m, regs in (ws[:-1] * 15 if hum else ws): c.write(m, regs); c.run(.1, o)
-        save("sfx_%02d_%s" % (k, NAMES[k-1]), o)
+        hum = k in (7, 21, 22)          # these repeat for as long as they are requested
+        o = "".join("write %x %s run .1\n" % (m, " ".join("%x" % r for r in regs)) for m, regs in (ws[:-1] * 15 if hum else ws))
+        save("sfx_%02d_%s" % (k, NAMES[k-1]), render.run("sound", input="mode 2\n" + o))
 
 # ---------------------------------------------------------------- text
 def text():
