@@ -3,6 +3,10 @@ __pycache__/
 /build/
 # Game content: made from your own vyper.img with "make sources assets"
 *.img
+# videos of the game, and the files next to one that is being made
+*.mp4
+*.mp4.part
+*.mp4.sound
 /vyper.bin
 /src/*
 !/src/masm.inc
