@@ -160,8 +160,8 @@ Recording is always on, from the moment the disk starts, so you can also press T
 keys on and not saved goes into the player's settings folder as `unsaved-DATE.vtas`. The browser keeps only the last one, and shows a button to open it.
 
     build/player --replay vyper.img run.vtas     # no window: is it exact, when was each sector reached, and the final score
-
     build/player --video vyper.img run.vtas run.mp4     # an MP4 of the run, 60 pictures a second with sound
+    build/player --help     # these commands and the main keys
 
 Making a video needs the free program [ffmpeg](https://ffmpeg.org) (on a Mac: `brew install ffmpeg`). It takes a few minutes for a whole game. A video shows
 the game's own pictures and sound, unlike a movie, so think about that before you publish one.

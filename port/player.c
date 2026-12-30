@@ -1,5 +1,6 @@
 /* Vyper player: runs the player's own vyper.img in a window.  Contains no game code or data.
  *   Vyper [vyper.img] [movie.vtas]
+ *   Vyper --help                                                what a player needs to know; --test and --selftest are only listed here
  *   Vyper --test vyper.img seconds outdir ["second:cmd ..."]     no window; cmd = key=HHHH joy=UDLR12 joy=- shot=name
  *                                                              cheats=1|2|4 gate sector=1-9 poke=SEG:OFS=VAL
  *                                                              also writes outdir/test.vtas, a movie of the run (not after poke)
@@ -45,6 +46,29 @@ static int replay(int n,char**v){size_t l,m;u8*d=n>3?SDL_LoadFile(v[2],&l):0;cha
   if(T.wrong){printf("OUT OF STEP by %s\n",clock_text(T.wrong));return 1;}
   if(!mv.nc&&!mv.sealed)printf("The movie has no checks, so this cannot say whether it is exact.\n");else printf("exact: %08x\n",machine_sum());return 0;}
 
+static const char HELP[]=
+  "Vyper Player: plays Vyper (Synapse Software, 1984) from your own disk image. The game is not included.\n\n"
+  "  %s [vyper.img] [movie.vtas]\n"
+  "      Open the player. Without a disk it uses the one of last time. A movie is played.\n\n"
+  "  %s --replay vyper.img movie.vtas\n"
+  "      Check a movie without a window: is it exact, when was each sector reached, the final score.\n\n"
+  "  %s --video vyper.img movie.vtas out.mp4 [tv|composite|monitor]\n"
+  "      Make an MP4 of a movie. Needs the free program ffmpeg (ffmpeg.org).\n\n"
+  "  %s --help\n"
+  "      Show this.\n\n"
+  "Keys\n"
+  "  Arrows or WASD  steer (up dives)      Z or Ctrl   fire\n"
+  "  X or Shift      hold for throttle     Space       laser or missile\n"
+  "  Return          scanner view          P           crosshair\n"
+  "  Tab             pause                 Escape      restart\n"
+  "  C  colours   M  mute   F  full screen   O  open a disk or movie   - and =  speed\n"
+  "  T  tool-assisted play (record, save states, make a video); its keys, the cheats and more:\n"
+  "     https://github.com/thePublicer/Mindset_Vyper\n";
+static int help(const char*q){
+#ifdef _WIN32
+  if(_fileno(stdout)<0){char t[4000];SDL_snprintf(t,sizeof t,HELP,q,q,q,q);SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"Vyper Player",t,0);return 0;} /* a window program has no console to write to */
+#endif
+  printf(HELP,q,q,q,q);return 0;}
 static int make_video(int n,char**v){size_t l,m;u8*d=n>4?SDL_LoadFile(v[2],&l):0;char*t=n>4?SDL_LoadFile(v[3],&m):0;static const char*L[]={"tv","composite","monitor"};SDL_PathInfo f;
   if(!d||l!=DISK_SIZE||!t){fprintf(stderr,"bad arguments, disk or movie\n");return 1;}
   if(n>5){look=-1;for(int i=0;i<LOOKS;i++)if(!strcmp(v[5],L[i]))look=i;if(look<0){fprintf(stderr,"the picture is tv, composite or monitor\n");return 1;}}
@@ -116,10 +140,12 @@ static void tas_draw(SDL_Renderer*ren,int W,bool paused,double speed){char l[3][
   SDL_FRect q={4,4,w*8+12,40};SDL_RenderFillRect(ren,&q);SDL_SetRenderDrawColor(ren,255,T.wrong?120:255,T.wrong?120:255,255);for(int i=0;i<3;i++)SDL_RenderDebugText(ren,10,9+i*11,l[i]);SDL_SetRenderScale(ren,1,1);}
 
 int main(int n,char**v){
+  for(int i=1;i<n;i++)if(!strcmp(v[i],"--help")||!strcmp(v[i],"-h"))return help(v[0]);
   if(n>1&&!strcmp(v[1],"--test"))return test(n,v);
   if(n>1&&!strcmp(v[1],"--replay"))return replay(n,v);
   if(n>1&&!strcmp(v[1],"--video"))return make_video(n,v);
-  int self=n>4&&!strcmp(v[1],"--selftest");double self_end=self?atof(v[3]):0;const char*self_out=self?v[4]:0,*self_keys=n>5?v[5]:"";bool n_keys=*self_keys;long starved=0,queued=0,loops=0;if(self){v[1]=v[2];n=2;}
+  int self=n>4&&!strcmp(v[1],"--selftest");if(n>1&&!self&&!strncmp(v[1],"--",2)){fprintf(stderr,"%s: no such option, or something is missing after it. Try --help.\n",v[1]);return 1;}
+  double self_end=self?atof(v[3]):0;const char*self_out=self?v[4]:0,*self_keys=n>5?v[5]:"";bool n_keys=*self_keys;long starved=0,queued=0,loops=0;if(self){v[1]=v[2];n=2;}
   SDL_SetAppMetadata("Vyper Player","1.0","io.github.thepublicer.vyperplayer");
   if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
   SDL_Window*win;SDL_Renderer*ren;
