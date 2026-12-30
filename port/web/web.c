@@ -16,7 +16,7 @@ static u32*rgba(int rows){for(int i=0;i<rows*640;i++){u32 c=pix[i];pix[i]=(c&0xF
 u32*API(draw)(void){picture();return rgba(200);}
 /* for the sector editor's own views: dots are numbers 0-3, w0-w3 the colours as on the disk */
 u8*API(dots_buffer)(void){return dots;}
-u32*API(draw_dots)(int rows,int w0,int w1,int w2,int w3){u32 c[16]={colour(w0),colour(w1),colour(w2),colour(w3)};paint(rows,c,c[0],0x8b);return rgba(rows);}
+u32*API(draw_dots)(int rows,int w0,int w1,int w2,int w3){u32 c[16]={colour(w0),colour(w1),colour(w2),colour(w3)};paint(rows,c,c[0]);return rgba(rows);}
 u32 API(border_colour)(void){return colour(pal[border])&0xFFFFFF;}
 int API(screen_position)(void){return scrpos;}
 float*API(sound)(void){return abuf;}

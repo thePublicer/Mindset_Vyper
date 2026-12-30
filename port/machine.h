@@ -95,21 +95,22 @@ static u8 dots[200*320]; static u32 pix[200*640];
 /* What a plain NTSC TV makes of one line.  Four of our 640 positions are one cycle of the colour signal, so a stripe one dot
  * wide is exactly one cycle: the TV takes it for colour and shows a solid one.  Brightness is averaged over one cycle and colour
  * over two, as in composite.rs of github.com/thePublicer/Mindset_Rust.  The game asks for "fixed phase" on a TV, so
- * every line starts alike and the colours stand still.  phase: where in the cycle the picture starts, in quarters. */
+ * every line starts alike and the colours stand still.  C and Q are the cosine and sine of 248 degrees, where in the cycle the
+ * picture's left edge is, and of the three quarters after it.  That fits a video of a real Mindset's composite output, where
+ * the colours also stay the same while the picture shakes: so count from the picture's edge, wherever the picture is. */
 #define PAD 8
-static void ntsc(u32*p,int phase,u32 edge){enum{N=640+2*PAD};static const signed char C[4]={1,0,-1,0},Q[4]={0,1,0,-1};
+static void ntsc(u32*p,u32 edge){enum{N=640+2*PAD};
+  static const float C[4]={-.374607f,.927184f,.374607f,-.927184f},Q[4]={-.927184f,-.374607f,.927184f,.374607f};
   static float sig[N],ci[N],cq[N];
 #define RGB(c) float r=(c>>16&255)/255.f,g=(c>>8&255)/255.f,b=(c&255)/255.f;
-  for(int h=0;h<N;h++){u32 c=h<PAD||h>=640+PAD?edge:p[h-PAD];RGB(c)int k=(phase+h)&3; /* PAD is whole cycles */
+  for(int h=0;h<N;h++){u32 c=h<PAD||h>=640+PAD?edge:p[h-PAD];RGB(c)int k=h&3; /* PAD is whole cycles */
     sig[h]=.299f*r+.587f*g+.114f*b+(.596f*r-.274f*g-.322f*b)*C[k]+(.211f*r-.523f*g+.312f*b)*Q[k];}
 #define Y(h) ((sig[(h)-2]+sig[(h)-1]+sig[h]+sig[(h)+1])*.25f)
-  for(int h=2;h<N-1;h++){float c=2*(sig[h]-Y(h));int k=(phase+h)&3;ci[h]=c*C[k];cq[h]=c*Q[k];}
+  for(int h=2;h<N-1;h++){float c=2*(sig[h]-Y(h));int k=h&3;ci[h]=c*C[k];cq[h]=c*Q[k];}
   for(int x=0;x<640;x++){int h=x+PAD;float y=Y(h),i=0,q=0;for(int t=h-4;t<h+4;t++){i+=ci[t];q+=cq[t];}i/=8;q/=8;
     float v[3]={y+.956f*i+.621f*q,y-.272f*i-.647f*q,y-1.106f*i+1.703f*q};u32 o=255;
     for(int k=0;k<3;k++)o=o<<8|(u32)((v[k]<0?0:v[k]>1?1:v[k])*255+.5f);p[x]=o;}}
-/* where the BIOS puts the picture for each low digit of INT EEh/03h, in 640ths */
-static const u8 SCREEN_X[16]={0,7,14,22,29,37,44,51,59,66,74,81,88,96,103,111};
-static void paint(int rows,const u32*c,u32 edge,int pos){for(int y=0;y<rows;y++){u32*p=pix+y*640;const u8*d=dots+y*320;
-  for(int x=0;x<320;x++)p[2*x]=p[2*x+1]=c[d[x]&15];if(look==COMPOSITE)ntsc(p,SCREEN_X[pos&15],edge);}}
+static void paint(int rows,const u32*c,u32 edge){for(int y=0;y<rows;y++){u32*p=pix+y*640;const u8*d=dots+y*320;
+  for(int x=0;x<320;x++)p[2*x]=p[2*x+1]=c[d[x]&15];if(look==COMPOSITE)ntsc(p,edge);}}
 static void picture(void){u32 b=active?0xBBE80:0xB8000,c[16];int st=mode==2?160:80;for(int i=0;i<16;i++)c[i]=colour(pal[i]);
-  for(int y=0;y<200;y++)for(int x=0;x<320;x++)dots[y*320+x]=gp(b,st,x,y);paint(200,c,colour(pal[border]),scrpos);}
+  for(int y=0;y<200;y++)for(int x=0;x<320;x++)dots[y*320+x]=gp(b,st,x,y);paint(200,c,colour(pal[border]));}

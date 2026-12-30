@@ -282,9 +282,9 @@ const rgbi=i=>[4,2,1].map(b=>(i&b?170:0)+(i&8?85:0));
 let look=1; /* 0 TV, sharp; 1 TV, composite; 2 monitor, as in machine.h */
 const tone=w=>look===2?rgbi(w>>12):tv(w), ink=(r,i)=>hex(tone(r.pal[i]));
 /* the one colour a stripe of two colours turns into: ntsc() of machine.h, worked out for an endless stripe */
-function blend(a,b){if(look!==1)return a.map((v,i)=>v+b[i]>>1);const C=[1,0,-1,0],Q=[0,1,0,-1];let y=0,i=0,q=0;
-  const sig=[a,a,b,b].map((c,h)=>{const[R,G,B]=c.map(v=>v/255),k=1+h&3;return .299*R+.587*G+.114*B+(.596*R-.274*G-.322*B)*C[k]+(.211*R-.523*G+.312*B)*Q[k];});
-  y=(sig[0]+sig[1]+sig[2]+sig[3])/4;sig.forEach((v,h)=>{const k=1+h&3;i+=(v-y)*C[k]/2;q+=(v-y)*Q[k]/2;});
+function blend(a,b){if(look!==1)return a.map((v,i)=>v+b[i]>>1);const C=[-.374607,.927184,.374607,-.927184],Q=[-.927184,-.374607,.927184,.374607];let y=0,i=0,q=0;
+  const sig=[a,a,b,b].map((c,h)=>{const[R,G,B]=c.map(v=>v/255);return .299*R+.587*G+.114*B+(.596*R-.274*G-.322*B)*C[h]+(.211*R-.523*G+.312*B)*Q[h];});
+  y=(sig[0]+sig[1]+sig[2]+sig[3])/4;sig.forEach((v,h)=>{i+=(v-y)*C[h]/2;q+=(v-y)*Q[h]/2;});
   return[y+.956*i+.621*q,y-.272*i-.647*q,y-1.106*i+1.703*q].map(v=>Math.round(clamp(v,0,1)*255));}
 const mix=(r,c)=>c>>2===(c&3)?ink(r,c&3):hex(blend(tone(r.pal[c>>2]),tone(r.pal[c&3])));
 

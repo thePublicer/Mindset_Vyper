@@ -130,7 +130,11 @@ enemies' number and speed, and the tunnels cannot be edited; the game makes up t
 
 The game draws many walls in stripes one dot wide, and asks the machine for a steady colour signal when it is on a TV. Through the composite plug, a
 TV takes such stripes for colour, so they become one solid colour that is not in the palette. The players (not the DOS version) show this as *composite TV*, with the
-sums of [Mindset_Rust](https://github.com/thePublicer/Mindset_Rust)'s `composite.rs`. It is a model of a plain NTSC TV; hues on a real set may differ.
+sums of [Mindset_Rust](https://github.com/thePublicer/Mindset_Rust)'s `composite.rs`.
+
+It is a model of a plain NTSC TV. Its hues are fitted to a real Mindset's composite output, in Tech Time Traveller's video "Accelerated graphics in
+1984! The Mindset" (43:00 to 44:30): gate walls are brown, buildings hot pink and outer walls green, and they keep their colours while the picture
+shakes. Brightness is not fitted, so dark colours come out lighter than in the video, and other TVs may show other hues.
 
 ## Where things are
 
