@@ -71,6 +71,9 @@ static void text(void){int ah=R[AX]>>8,al=R[AX]&255,pg=R[BX]>>8&7;
 static void shot(const char*n){char f[512];snprintf(f,sizeof f,"%s/%s.raw",outdir,n);FILE*o=fopen(f,"wb");
   u32 b=active?0xBBE80:0xB8000;int st=mode==2?160:80;for(int y=0;y<200;y++)for(int x=0;x<320;x++)fputc(gp(b,st,x,y),o);
   for(int i=0;i<17;i++){fputc(pal[i],o);fputc(pal[i]>>8,o);}fclose(o);}
+#ifndef SKIP_DRAW /* port/bot.c leaves out drawing in its trial flights; the clock counts all the same */
+#define SKIP_DRAW 0
+#endif
 static void gfx(void){
   int ah=R[AX]>>8,al=R[AX]&255,n=R[CX];s16 ox=R[SI],oy=R[DI];u16 e=S[ES],b=R[BX];
   switch(ah){
@@ -79,13 +82,13 @@ static void gfx(void){
   case 2:trans=R[BX]>>8;rop=R[BX]&7;break;
   case 4:clk+=250;dst=lin(e,b);dstw=R[CX];dsth=R[DX];cx0=cy0=0;cx1=dstw*8/bpp()-1;cy1=dsth-1;break;
   case 8:for(int k=0;k<n;k++,b+=20){s16 w[10];for(int i=0;i<10;i++)w[i]=r16(e,b+2*i);u32 s=lin(w[1],w[0]);gcp(500,3*words(w[7])*(w[8]>0?w[8]:0));
-     for(int y=0;y<w[8];y++)for(int x=0;x<w[7];x++){int sy=(R[DX]&1)?w[8]-1-y:y;
+     if(!SKIP_DRAW)for(int y=0;y<w[8];y++)for(int x=0;x<w[7];x++){int sy=(R[DX]&1)?w[8]-1-y:y;
        int c=gp(s,w[2],w[3]+x,w[4]+sy)&pat(w[9],x);pp(ox+w[5]+x,oy+w[6]+y,c);}}break;
   case 9:for(int k=0;k<n;k++,b+=10){s16 w[5];for(int i=0;i<5;i++)w[i]=r16(e,b+2*i);
      int x0=ox+w[1],y0=oy+w[2],x1=x0+w[3],y1=y0+w[4];if(x0<cx0)x0=cx0;if(y0<cy0)y0=cy0;if(x1>cx1+1)x1=cx1+1;if(y1>cy1+1)y1=cy1+1;gcp(400,y1>y0?3*words(x1-x0)*(y1-y0):0);
-     for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)pp(x,y,pat(w[0],x));}break;
+     if(!SKIP_DRAW)for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)pp(x,y,pat(w[0],x));}break;
   case 0xA:border=al&15;for(int i=0;i<n&&R[DX]+i<17;i++)pal[R[DX]+i]=r16(e,b+2*i);break;
-  case 0xD:{int c=R[DX]&255,m=R[DX]>>8,st=(m&1)?2:1;for(int k=0;k+1<n;k+=st){gcp(900,600);
+  case 0xD:{int c=R[DX]&255,m=R[DX]>>8,st=(m&1)?2:1;for(int k=0;k+1<n;k+=st){gcp(900,600);if(!SKIP_DRAW)
      line(ox+(s16)r16(e,b+4*k),oy+(s16)r16(e,b+4*k+2),ox+(s16)r16(e,b+4*k+4),oy+(s16)r16(e,b+4*k+6),c);}}break;
   case 0xE:R[BX]=0xB800;R[DX]=0xBBE8;R[CX]=16000;break;
   case 0xF:isr_o=b;isr_s=e;break;
@@ -93,12 +96,13 @@ static void gfx(void){
   case 0x14: /* as the game uses it: x = SI..DI, y = CX..DX */ cx0=(s16)R[SI];cx1=(s16)R[DI];cy0=(s16)R[CX];cy1=(s16)R[DX];break;
   case 0x15:R[SI]=cx0;R[DI]=cx1;R[CX]=cy0;R[DX]=cy1;break;
   case 0x16:break;
-  case 0x19:{double px[64],py[64];for(int i=0;i<n;i++){px[i]=ox+(s16)r16(e,b+4*i);py[i]=oy+(s16)r16(e,b+4*i+2);}
+  case 0x19:if(!SKIP_DRAW){double px[64],py[64];for(int i=0;i<n;i++){px[i]=ox+(s16)r16(e,b+4*i);py[i]=oy+(s16)r16(e,b+4*i+2);}
      for(int y=cy0;y<=cy1;y++){double xs[64];int q=0;for(int i=0;i<n;i++){int j=(i+1)%n;double a=py[i],c=py[j];if((a<=y&&c>y)||(c<=y&&a>y))xs[q++]=px[i]+(y-a)*(px[j]-px[i])/(c-a);}
        for(int i=0;i<q;i++)for(int j=i+1;j<q;j++)if(xs[j]<xs[i]){double t=xs[i];xs[i]=xs[j];xs[j]=t;}
        for(int i=0;i+1<q;i+=2)for(int x=(int)xs[i];x<=(int)xs[i+1]&&x<=cx1;x++)if(x>=cx0)pp(x,y,((x+y)&1)?R[DX]>>8:R[DX]&255);}}break;
-  case 0x1A:for(int k=0;k<n;k++,b+=16){s16 w[8];for(int i=0;i<8;i++)w[i]=r16(e,b+2*i);double rx=w[2],ry=w[3];
-     for(int y=-w[3];y<=w[3];y++)for(int x=-w[2];x<=w[2];x++){double u=rx?x/(rx+.5):0,v=ry?y/(ry+.5):0;if(u*u+v*v<=1){int X=ox+w[0]+x,Y=oy+w[1]+y;pp(X,Y,((X+Y)&1)?R[DX]>>8:R[DX]&255);}}}break;
+  case 0x1A:if(!SKIP_DRAW)for(int k=0;k<n;k++,b+=16){s16 w[8];for(int i=0;i<8;i++)w[i]=r16(e,b+2*i);double rx=w[2],ry=w[3];
+     for(int y=-w[3];y<=w[3];y++)for(int x=-w[2];x<=w[2];x++){double u=rx?x/(rx+.5):0,v=ry?y/(ry+.5):0;if(u*u+v*v<=1){int X=ox+w[0]+x,Y=oy+w[1]+y;pp(X,Y,((X+Y)&1)?R[DX]>>8:R[DX]&255);}}}
+     break;
   case 0x1E:gcp(400,dstw*dsth);for(int i=0;i<dstw*dsth;i+=2){M[dst+i]=b;M[dst+i+1]=b>>8;}break;
   default:unk[0xEF00|ah]++;}
 }

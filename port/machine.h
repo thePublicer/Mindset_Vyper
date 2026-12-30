@@ -20,7 +20,10 @@ static int disk_known(const uint8_t*d,size_t n){uint32_t c=~0u;if(n!=DISK_SIZE)r
 
 /* ---- sound: samples are made up to the moment of each register write ---- */
 static float abuf[RATE]; static int an; static uint64_t aclk;
-static void render(void){while(aclk+CPU_HZ/RATE<=clk){aclk+=CPU_HZ/RATE;float s=csp_sample();if(an<RATE)abuf[an++]=s;}}
+#ifndef SKIP_SOUND
+#define SKIP_SOUND 0
+#endif
+static void render(void){if(SKIP_SOUND){aclk=clk;return;}while(aclk+CPU_HZ/RATE<=clk){aclk+=CPU_HZ/RATE;float s=csp_sample();if(an<RATE)abuf[an++]=s;}}
 static void sound_event(int m,u16 mask,const u8*g){render();if(m)csp_mode(m);else csp_write(mask,g);}
 
 /* ---- cheats: all off at the start ----
