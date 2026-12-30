@@ -89,6 +89,7 @@ After that can come things that happen once, at the first of those fields:
 
 If you change the input by hand, take out the lines that start with `check`, because they no longer fit. The movie
 then plays as before, but nothing can tell you whether a replay of it is exact.
+If you record on from it with **J** and save, the new file gets one check, at its end, and that is enough to tell.
 
 ## Knowing that a replay is exact
 
@@ -158,6 +159,6 @@ there is plenty of time left to save.
 - **Not for a real Mindset.** The players' timing is an estimate of the real machine's, and a small difference is enough to lose step.
 - **Not for the DOS and Amiga versions**, which keep other time.
 - **A change to the players' timing** can make old movies run differently. The `timing` line is there so that a player can warn you.
-- **Known fault:** if you take the checks out of a movie longer than 10 seconds and then record on from it with **J**, the new file gets a check with the wrong
-  number. The players then say it is out of step although it plays correctly. Taking the `check` lines out again helps.
+- **In beta 7 and earlier**, recording on with **J** from a movie longer than 10 seconds without its checks gives the new file a check with the wrong number.
+  It is then said to be out of step although it plays correctly. Taking its `check` lines out helps.
 - A movie holds only input, never any part of the game, so you may share it freely.
