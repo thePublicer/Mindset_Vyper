@@ -1,4 +1,4 @@
-.PHONY: all verify sources assets player app web dos amiga
+.PHONY: all verify sources assets player app web dos amiga bot
 
 all: verify
 
@@ -34,6 +34,10 @@ dos: | build
 # build/amiga/vyper-test-0.adf, the flight on an Amiga 500 (needs vyper.img and m68k-elf-binutils).  The disk contains the game.
 amiga: sources | build
 	sh port/amiga/build.sh 0
+
+# build/bot, which finishes the game by itself and writes the run as a movie
+bot: | build
+	$(CC) -O3 -Wall -Wno-unused-function -Wno-parentheses -o build/bot port/bot.c -lm
 
 build:
 	mkdir -p build

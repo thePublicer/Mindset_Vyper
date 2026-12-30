@@ -167,6 +167,20 @@ they are never written to a file and are gone when you close the player.
 The player's timing is an estimate of the real machine's, so do not expect a movie to work on a real Mindset. The DOS and Amiga versions keep other time.
 The other players take each other's movies: they all share `port/tas.h`. `port/test/webcheck.js` compares the browser version with the desktop player.
 
+### A run that finishes the game
+
+`movies/vyper-complete.vtas` goes from the title through all nine sectors to the ending text in 26 minutes, without cheats:
+
+    build/player vyper.img movies/vyper-complete.vtas
+
+A program made it, `port/bot.c` (Mac and Linux). It plans a moment ahead by trying 96 short flights from where it is and keeping the best, and all it
+does to the game is move the stick and press keys. It plays to win, not to be quick. To let it make another run, in 10 to 15 minutes:
+
+    make bot && build/bot vyper.img build/run.vtas 2     # the number is the seed: another one gives another run
+
+In sectors 4 to 8 it circles above the city after the gate opens. That is on purpose: the game treats fuel above 32,767 as less than none and ends, and
+waiting at the open gate burns fuel.
+
 ## Where things are
 
 | Path | What |
@@ -178,7 +192,8 @@ The other players take each other's movies: they all share `port/tas.h`. `port/t
 | `src/masm.inc` | macros that reproduce the original assembler's instruction encodings |
 | `assets/graphics`, `assets/audio`, `assets/text` | extracted assets |
 | `assets/screens` | pictures made by running the disk in `tools/vyrun.c`, in the players' three looks: TV, composite TV and monitor |
-| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor, `dos/` the DOS version, `amiga/` the Amiga 500 version |
+| `port/` | the playable versions: `machine.h` is shared, `player.c` is the desktop program, `web/` the browser page, `editor/` the sector editor, `dos/` the DOS version, `amiga/` the Amiga 500 version, `bot.c` a program that finishes the game |
+| `movies/` | a tool-assisted run of the whole game: only the input, no game data |
 | `tools/` | disassembler, source generator, rebuild check, asset extractor, test runner |
 
     make            # assemble, rebuild the disk, compare

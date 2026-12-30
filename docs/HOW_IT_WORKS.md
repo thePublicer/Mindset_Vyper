@@ -53,6 +53,7 @@ Fuel is also your health. You start with 2400, and the game is over when it drop
 | Finishing a tunnel | +500 after sector 1, more each time |
 
 Doing nothing at all, you would last about 6,600 frames. Fuel above 2400 is kept, though the gauge cannot show it.
+Fuel above 32,767 ends the game: the number is signed, so it then counts as less than none. Hardly anyone will ever have collected that much.
 
 ## Flying
 
